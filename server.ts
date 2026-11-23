@@ -3,14 +3,14 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import express from 'express';
 import { connectDB, getDBStatus } from './server/db.js';
-import { seedInitialData } from './server/seed/seedData.js';
+import { isProductionEnvironment, seedIfAllowed } from './server/seed/seedData.js';
 import { createApp } from './server/app.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
-const isProduction = process.env.NODE_ENV === 'production';
+const isProduction = isProductionEnvironment(process.env);
 
 async function bootstrap() {
   console.log('--- VELoop Rewards Backend Starting ---');
@@ -32,16 +32,13 @@ async function bootstrap() {
     process.exit(1);
   }
 
-  if (getDBStatus().connected) {
-    try {
-      await seedInitialData();
-    } catch (err: any) {
-      console.log('Error seeding initial data:', err?.message || err);
-    }
-  } else {
-    console.log(
-      '[MongoDB WARNING] Database not connected; skipping initial seed so /api/health remains active for diagnostics.'
-    );
+  try {
+    await seedIfAllowed({
+      dbConnected: getDBStatus().connected,
+      env: process.env
+    });
+  } catch (err: any) {
+    console.log('Error seeding initial data:', err?.message || err);
   }
 
   const app = createApp();

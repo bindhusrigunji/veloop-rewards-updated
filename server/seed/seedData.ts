@@ -7,10 +7,56 @@ import { Withdrawal } from '../models/Withdrawal.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { Referral } from '../models/Referral.js';
 
-export async function seedInitialData() {
+export type SeedReason =
+  | 'SEEDED_DEMO_DATA'
+  | 'SKIPPED_PRODUCTION_ENV'
+  | 'SKIPPED_EXISTING_DATA'
+  | 'SKIPPED_DB_DISCONNECTED';
+
+export interface SeedResult {
+  seeded: boolean;
+  reason: SeedReason;
+}
+
+export function isProductionEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.NODE_ENV || '').trim().toLowerCase() === 'production';
+}
+
+export async function seedIfAllowed(params: {
+  dbConnected: boolean;
+  env?: NodeJS.ProcessEnv;
+}): Promise<SeedResult> {
+  const env = params.env ?? process.env;
+  if (isProductionEnvironment(env)) {
+    console.log(
+      '[Seed Guard] Production mode active (NODE_ENV=production): automatic demo seeding is disabled.'
+    );
+    return { seeded: false, reason: 'SKIPPED_PRODUCTION_ENV' };
+  }
+
+  if (!params.dbConnected) {
+    console.log(
+      '[MongoDB WARNING] Database not connected; skipping initial seed so /api/health remains active for diagnostics.'
+    );
+    return { seeded: false, reason: 'SKIPPED_DB_DISCONNECTED' };
+  }
+
+  return seedInitialData(env);
+}
+
+export async function seedInitialData(
+  env: NodeJS.ProcessEnv = process.env
+): Promise<SeedResult> {
+  if (isProductionEnvironment(env)) {
+    console.log(
+      '[Seed Guard] Blocked automatic demo seeding because NODE_ENV=production.'
+    );
+    return { seeded: false, reason: 'SKIPPED_PRODUCTION_ENV' };
+  }
+
   const userCount = await User.countDocuments();
   if (userCount > 0) {
-    return;
+    return { seeded: false, reason: 'SKIPPED_EXISTING_DATA' };
   }
 
   const saltRounds = 10;
@@ -367,4 +413,5 @@ export async function seedInitialData() {
   });
 
   console.log('VELoop seed data initialization completed successfully.');
+  return { seeded: true, reason: 'SEEDED_DEMO_DATA' };
 }

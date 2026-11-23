@@ -11,13 +11,14 @@ import {
   inspectMongoUri
 } from '../server/db.js';
 import { createApp } from '../server/app.js';
-import { seedInitialData } from '../server/seed/seedData.js';
+import { seedInitialData, seedIfAllowed } from '../server/seed/seedData.js';
 import { User } from '../server/models/User.js';
 import { Wallet } from '../server/models/Wallet.js';
 import { Referral } from '../server/models/Referral.js';
 import { WalletTransaction } from '../server/models/WalletTransaction.js';
 import { Withdrawal } from '../server/models/Withdrawal.js';
 import { PayoutOption } from '../server/models/PayoutOption.js';
+import { AuditLog } from '../server/models/AuditLog.js';
 import { WalletService } from '../server/services/walletService.js';
 import { PayoutService } from '../server/services/payoutService.js';
 import { SandboxPaymentProvider } from '../server/services/paymentProvider.js';
@@ -521,6 +522,139 @@ async function runPlatformHardeningSuite() {
         }
 
         return 'MONGODB_URI prioritized over MONGODB_URL; special chars preserved; unencoded-@ masked; production 503 failure & no embedded fallback verified';
+      }
+    );
+
+    // PH-09: Block automatic demo seeding in NODE_ENV=production while preserving dev/test seeding
+    await runCase(
+      'PH-09',
+      'Block automatic demo seeding in NODE_ENV=production and preserve development/test seeding behavior',
+      async () => {
+        const dbStatus = getDBStatus();
+        assert(
+          dbStatus.mode === 'embedded' && !dbStatus.persistent,
+          'Seed guard reset check must only run on non-persistent embedded MongoMemoryServer'
+        );
+
+        const clearEmbeddedCollections = async () => {
+          await Promise.all([
+            User.deleteMany({}),
+            Wallet.deleteMany({}),
+            WalletTransaction.deleteMany({}),
+            Withdrawal.deleteMany({}),
+            PayoutOption.deleteMany({}),
+            Referral.deleteMany({}),
+            AuditLog.deleteMany({})
+          ]);
+        };
+
+        const assertEmptyCounts = async (context: string) => {
+          const [users, wallets, txs, withdrawals, options, referrals, audits] = await Promise.all([
+            User.countDocuments(),
+            Wallet.countDocuments(),
+            WalletTransaction.countDocuments(),
+            Withdrawal.countDocuments(),
+            PayoutOption.countDocuments(),
+            Referral.countDocuments(),
+            AuditLog.countDocuments()
+          ]);
+          assert(
+            users === 0 &&
+              wallets === 0 &&
+              txs === 0 &&
+              withdrawals === 0 &&
+              options === 0 &&
+              referrals === 0 &&
+              audits === 0,
+            `${context}: expected 0 records across all collections, got users=${users}, wallets=${wallets}, txs=${txs}, withdrawals=${withdrawals}, options=${options}, referrals=${referrals}, audits=${audits}`
+          );
+        };
+
+        const assertSeededDemoCounts = async (context: string) => {
+          const [users, wallets, txs, withdrawals, options, referrals, audits] = await Promise.all([
+            User.countDocuments(),
+            Wallet.countDocuments(),
+            WalletTransaction.countDocuments(),
+            Withdrawal.countDocuments(),
+            PayoutOption.countDocuments(),
+            Referral.countDocuments(),
+            AuditLog.countDocuments()
+          ]);
+          assert(users === 2, `${context}: expected 2 demo users, got ${users}`);
+          assert(wallets === 1, `${context}: expected 1 demo wallet, got ${wallets}`);
+          assert(txs === 10, `${context}: expected 10 demo transactions, got ${txs}`);
+          assert(withdrawals === 1, `${context}: expected 1 demo withdrawal, got ${withdrawals}`);
+          assert(options === 11, `${context}: expected 11 demo payout options, got ${options}`);
+          assert(referrals === 1, `${context}: expected 1 demo referral, got ${referrals}`);
+          assert(audits === 1, `${context}: expected 1 bootstrap audit log, got ${audits}`);
+
+          const demoUser = await User.findOne({ email: 'demo@veloop.test' }).lean();
+          const adminUser = await User.findOne({ email: 'admin@veloop.test' }).lean();
+          assert(Boolean(demoUser && adminUser), `${context}: demo and admin accounts must exist`);
+        };
+
+        const prevNodeEnv = process.env.NODE_ENV;
+        try {
+          // 1) Empty embedded DB under NODE_ENV=production must NEVER seed via seedInitialData or seedIfAllowed
+          await clearEmbeddedCollections();
+          await assertEmptyCounts('Pre-check');
+
+          process.env.NODE_ENV = 'production';
+          const directProdRes = await seedInitialData();
+          assert(
+            directProdRes.seeded === false && directProdRes.reason === 'SKIPPED_PRODUCTION_ENV',
+            `Expected SKIPPED_PRODUCTION_ENV from seedInitialData, got ${JSON.stringify(directProdRes)}`
+          );
+          await assertEmptyCounts('After direct seedInitialData() in production');
+
+          const startupProdRes = await seedIfAllowed({ dbConnected: true });
+          assert(
+            startupProdRes.seeded === false && startupProdRes.reason === 'SKIPPED_PRODUCTION_ENV',
+            `Expected SKIPPED_PRODUCTION_ENV from seedIfAllowed, got ${JSON.stringify(startupProdRes)}`
+          );
+          await assertEmptyCounts('After seedIfAllowed() in production');
+
+          // 2) Disconnected DB in development must skip cleanly without throwing
+          process.env.NODE_ENV = 'development';
+          const disconnectedRes = await seedIfAllowed({ dbConnected: false });
+          assert(
+            disconnectedRes.seeded === false && disconnectedRes.reason === 'SKIPPED_DB_DISCONNECTED',
+            `Expected SKIPPED_DB_DISCONNECTED, got ${JSON.stringify(disconnectedRes)}`
+          );
+          await assertEmptyCounts('After seedIfAllowed(dbConnected=false) in development');
+
+          // 3) Empty embedded DB in NODE_ENV=development seeds demo records once, then skips existing data
+          const devSeedRes = await seedIfAllowed({ dbConnected: true });
+          assert(
+            devSeedRes.seeded === true && devSeedRes.reason === 'SEEDED_DEMO_DATA',
+            `Expected SEEDED_DEMO_DATA in development, got ${JSON.stringify(devSeedRes)}`
+          );
+          await assertSeededDemoCounts('Development seeding');
+
+          const skipExistingRes = await seedInitialData();
+          assert(
+            skipExistingRes.seeded === false && skipExistingRes.reason === 'SKIPPED_EXISTING_DATA',
+            `Expected SKIPPED_EXISTING_DATA when users exist, got ${JSON.stringify(skipExistingRes)}`
+          );
+
+          // 4) Empty embedded DB in NODE_ENV=test preserves automated test seeding behavior
+          await clearEmbeddedCollections();
+          process.env.NODE_ENV = 'test';
+          const testSeedRes = await seedInitialData();
+          assert(
+            testSeedRes.seeded === true && testSeedRes.reason === 'SEEDED_DEMO_DATA',
+            `Expected SEEDED_DEMO_DATA in test, got ${JSON.stringify(testSeedRes)}`
+          );
+          await assertSeededDemoCounts('Test seeding');
+        } finally {
+          if (prevNodeEnv === undefined) {
+            delete process.env.NODE_ENV;
+          } else {
+            process.env.NODE_ENV = prevNodeEnv;
+          }
+        }
+
+        return 'Production seeding blocked (0 docs created across 7 collections); development & test seeding verified intact';
       }
     );
   } finally {
