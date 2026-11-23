@@ -303,11 +303,24 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
               <p className="text-xs opacity-90 max-w-2xl leading-relaxed">
                 {dbStatus?.mode === 'atlas' && dbStatus.connected
-                ? `Connected to live MongoDB Atlas replica set (${dbStatus.uriMasked}).`
+                ? `Connected to live MongoDB Atlas replica set (${dbStatus.uriHost || dbStatus.uriMasked}) via ${dbStatus.envSource || 'MONGODB_URI'}.`
                 : dbStatus?.error
-                ? `Atlas Connection Error: ${dbStatus.error}`
-                : dbStatus?.whitelistNotice || 'Currently running embedded MongoDB engine.'}
+                ? `Atlas Connection Error (${dbStatus.errorCategory || 'UNKNOWN'} via ${dbStatus.envSource || 'NONE'}): ${dbStatus.error}`
+                : dbStatus?.diagnosticHint || dbStatus?.whitelistNotice || 'Currently running embedded MongoDB engine.'}
               </p>
+              {dbStatus && (
+                <p className="text-[11px] opacity-80">
+                  Variable Selected: <span className="font-mono font-bold">{dbStatus.envSource || 'NONE'}</span>
+                  {dbStatus.configuredEnvVars && dbStatus.configuredEnvVars.length > 0 && (
+                    <> · Configured Vars: <span className="font-mono">{dbStatus.configuredEnvVars.join(', ')}</span></>
+                  )}
+                  {dbStatus.duplicateEnvVarsDetected && (
+                    <span className="ml-2 font-semibold text-rose-800">
+                      (Duplicate env vars detected — remove unused MONGODB_URL)
+                    </span>
+                  )}
+                </p>
+              )}
               {reconnectResult && (
                 <p className="text-xs font-semibold text-blue-900 mt-1">
                   Result: {reconnectResult}

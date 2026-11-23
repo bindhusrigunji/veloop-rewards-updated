@@ -119,11 +119,20 @@ export interface DBStatus {
   mode: 'atlas' | 'embedded';
   connected: boolean;
   persistent?: boolean;
-  dataClassification?: 'CONFIGURED_EXTERNAL_DB' | 'SIMULATED_SANDBOX_FALLBACK';
-  envSource?: 'MONGODB_URL' | 'MONGODB_URI' | 'NONE';
+  dataClassification?:
+    | 'CONFIGURED_EXTERNAL_DB'
+    | 'SIMULATED_SANDBOX_FALLBACK'
+    | 'ATLAS_CONNECTION_FAILED';
+  envSource?: 'MONGODB_URI' | 'MONGODB_URL' | 'NONE';
+  configuredEnvVars?: Array<'MONGODB_URI' | 'MONGODB_URL'>;
+  duplicateEnvVarsDetected?: boolean;
+  uriHost?: string;
+  uriDatabase?: string;
+  authSource?: string;
   uriMasked: string;
   error?: string;
   errorCategory?: string;
+  diagnosticHint?: string;
   whitelistNotice?: string;
   pingOk?: boolean;
   latencyMs?: number;

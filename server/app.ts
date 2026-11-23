@@ -65,18 +65,42 @@ export function createApp() {
   app.get('/api/health', async (_req, res) => {
     const dbStatus = getDBStatus();
     const ping = await pingDB();
-    const isHealthy = dbStatus.connected && ping.ok;
+    const isProduction = process.env.NODE_ENV === 'production';
+    const isAtlasConnected = dbStatus.mode === 'atlas' && dbStatus.connected && ping.ok;
+    const isHealthy = isProduction ? isAtlasConnected : dbStatus.connected && ping.ok;
+
     res.status(isHealthy ? 200 : 503).json({
       status: isHealthy ? 'healthy' : 'degraded',
       app: 'VELoop Rewards - Wallet & Payout System',
+      environment: isProduction ? 'production' : 'development',
       database: {
         ...dbStatus,
+        persistent: dbStatus.mode === 'atlas' && dbStatus.connected && ping.ok,
         pingOk: ping.ok,
         latencyMs: ping.latencyMs,
         readyState: ping.readyState
       },
       timestamp: new Date().toISOString()
     });
+  });
+
+  // In production, fail fast with 503 rather than buffering or falling back to embedded storage
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health') {
+      next();
+      return;
+    }
+    const dbStatus = getDBStatus();
+    if (process.env.NODE_ENV === 'production' && (!dbStatus.connected || dbStatus.mode !== 'atlas')) {
+      res.status(503).json({
+        success: false,
+        message: 'Production database unavailable: MongoDB Atlas connection failed.',
+        errorCategory: dbStatus.errorCategory || 'UNKNOWN',
+        envSource: dbStatus.envSource
+      });
+      return;
+    }
+    next();
   });
 
   app.use('/api/auth', authRoutes);

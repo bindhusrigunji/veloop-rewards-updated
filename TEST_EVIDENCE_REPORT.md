@@ -15,13 +15,13 @@
 | `npm test` (`tsx test/runTests.ts`) | Primary 23-case core suite | **22 PASS · 0 FAIL · 1 NOT_TESTABLE** | Execution window: `2026-11-23T06:35:17.599Z` – `2026-11-23T06:35:18.512Z` (`TC-19` Referral Conversion KPI **PASS**; `TC-23` External Atlas DB remains **NOT_TESTABLE**) |
 | `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`) | Withdrawal state-machine & race condition suite | **6 PASS · 0 FAIL** | Covers `WS-01`–`WS-06` (`320ms` combined suite test duration) |
 | `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`) | Schema-backed KPI & analytics accuracy suite | **6 PASS · 0 FAIL** | Covers `KPI-TEST-01`–`KPI-TEST-06` (including `duplicateIdempotencyBlockedCount`) |
-| `npm run test:hardening` (`tsx test/platformHardeningTests.ts`) | Referral attribution, payout sandbox, DB health & security suite | **7 PASS · 0 FAIL** | Covers `PH-01`–`PH-07` (`PH-07` added for NoSQL operator blocking & origin-checked CORS) |
+| `npm run test:hardening` (`tsx test/platformHardeningTests.ts`) | Referral attribution, payout sandbox, DB health & security suite | **8 PASS · 0 FAIL** | Covers `PH-01`–`PH-08` (`PH-08` verifies `MONGODB_URI` precedence over `MONGODB_URL`, special-character preservation, unencoded-@ masking, and production `503` failure reporting without embedded fallback) |
 | `bun audit` (`v1.4.4`) | Lockfile dependency vulnerability check | **PASS (0 vulnerabilities)** | Checked `324 packages` cleanly |
 | `npm run lint` (`tsc --noEmit`) | Strict TypeScript static type check | **PASS (0 errors)** | Clean compilation across backend, tests, and React frontend |
 | `npm run build` (`vite build`) | Production client bundle verification | **PASS (`built in 638ms`)** | `dist/index.html` (`0.95 kB`), `dist/assets/index-5EqRt4vn.css` (`54.09 kB`), `dist/assets/index-BnV3uSxQ.js` (`686.62 kB`) |
 | Browser / UI E2E Tests | Headless browser DOM & visual click tests | **NOT TESTABLE** | No Chromium/Chrome binary or Playwright/Puppeteer runner is installed in this sandbox container; React UI verified via source inspection, `tsc --noEmit`, `vite build`, and live Express smoke checks |
 
-**Aggregate Automated Assertions:** `41 PASS` (`22 + 6 + 6 + 7`), `0 FAIL`, `1 NOT_TESTABLE` (`TC-23`), plus Browser E2E `NOT TESTABLE` in this container.
+**Aggregate Automated Assertions:** `42 PASS` (`22 + 6 + 6 + 8`), `0 FAIL`, `1 NOT_TESTABLE` (`TC-23`), plus Browser E2E `NOT TESTABLE` in this container.
 
 ---
 
@@ -58,32 +58,33 @@ Every passing case below executed against an in-process Express server bound to 
 
 ---
 
-## 3. Supplementary Verification Suites (`19 PASS · 0 FAIL`)
+## 3. Supplementary Verification Suites (`20 PASS · 0 FAIL`)
 
 ### 3.1 Withdrawal State-Machine & Concurrency Suite (`npm run test:security`)
-- `✓ [WS-01]` Prevent rejection/refund and re-approval after a withdrawal is `APPROVED` $\rightarrow$ **PASS** (`57ms`)
-- `✓ [WS-02]` Prevent repeated rejection (double refund) and subsequent approval after `REJECTED` $\rightarrow$ **PASS** (`50ms`)
-- `✓ [WS-03]` Block approval and rejection/refund on `CANCELLED` withdrawal $\rightarrow$ **PASS** (`30ms`)
-- `✓ [WS-04]` Serialize concurrent approve and reject requests cleanly across multiple race trials $\rightarrow$ **PASS** (`74ms`)
-- `✓ [WS-05]` Prevent double refund under concurrent identical rejection requests across multiple trials $\rightarrow$ **PASS** (`89ms`)
-- `✓ [WS-06]` Serialize concurrent double-approval and allow transition from `PROCESSING` status $\rightarrow$ **PASS** (`20ms`)
+- `✓ [WS-01]` Prevent rejection/refund and re-approval after a withdrawal is `APPROVED` $\rightarrow$ **PASS** (`52ms`)
+- `✓ [WS-02]` Prevent repeated rejection (double refund) and subsequent approval after `REJECTED` $\rightarrow$ **PASS** (`42ms`)
+- `✓ [WS-03]` Block approval and rejection/refund on `CANCELLED` withdrawal $\rightarrow$ **PASS** (`32ms`)
+- `✓ [WS-04]` Serialize concurrent approve and reject requests cleanly across multiple race trials $\rightarrow$ **PASS** (`82ms`)
+- `✓ [WS-05]` Prevent double refund under concurrent identical rejection requests across multiple trials $\rightarrow$ **PASS** (`87ms`)
+- `✓ [WS-06]` Serialize concurrent double-approval and allow transition from `PROCESSING` status $\rightarrow$ **PASS** (`27ms`)
 
 ### 3.2 Schema-Backed KPI & Analytics Suite (`npm run test:kpi`)
-- `✓ [KPI-TEST-01]` Verify exact values for KPIs 18, 19, 25, 28, 30, 31, 33 and separated VEs/all-currency counts on seeded demo data (plus `duplicateIdempotencyBlockedCount === 0`) $\rightarrow$ **PASS** (`30ms`)
-- `✓ [KPI-TEST-02]` Enforce mixed-currency isolation, `COMPLETED` status filter, `ADMIN_CREDIT` share, and `REFUND` non-reward/non-payout rules $\rightarrow$ **PASS** (`37ms`)
+- `✓ [KPI-TEST-01]` Verify exact values for KPIs 18, 19, 25, 28, 30, 31, 33 and separated VEs/all-currency counts on seeded demo data (plus `duplicateIdempotencyBlockedCount === 0`) $\rightarrow$ **PASS** (`39ms`)
+- `✓ [KPI-TEST-02]` Enforce mixed-currency isolation, `COMPLETED` status filter, `ADMIN_CREDIT` share, and `REFUND` non-reward/non-payout rules $\rightarrow$ **PASS** (`55ms`)
 - `✓ [KPI-TEST-03]` Verify zero-balance user excluded from KPI-18 and missing-wallet user captured in KPI-19 and KPI-31 $\rightarrow$ **PASS** (`133ms`)
-- `✓ [KPI-TEST-04]` Detect corrupted `balanceAfter` math in KPI-30 and unlogged wallet balance drift in KPI-31 $\rightarrow$ **PASS** (`13ms`)
-- `✓ [KPI-TEST-05]` Enforce symmetrical UTC `00:00:00.000Z` to `23:59:59.999Z` boundaries for `startDate` and `endDate` $\rightarrow$ **PASS** (`20ms`)
-- `✓ [KPI-TEST-06]` Return safe zero values without `NaN` or `Infinity` on empty collections (HTTP + `AnalyticsService`) $\rightarrow$ **PASS** (`15ms`)
+- `✓ [KPI-TEST-04]` Detect corrupted `balanceAfter` math in KPI-30 and unlogged wallet balance drift in KPI-31 $\rightarrow$ **PASS** (`23ms`)
+- `✓ [KPI-TEST-05]` Enforce symmetrical UTC `00:00:00.000Z` to `23:59:59.999Z` boundaries for `startDate` and `endDate` $\rightarrow$ **PASS** (`18ms`)
+- `✓ [KPI-TEST-06]` Return safe zero values without `NaN` or `Infinity` on empty collections (HTTP + `AnalyticsService`) $\rightarrow$ **PASS** (`46ms`)
 
 ### 3.3 Referral, Payout Sandbox, DB & Security Hardening Suite (`npm run test:hardening`)
-- `✓ [PH-01]` Assign unique `referralCode` at registration, validate publicly, and track referral invites $\rightarrow$ **PASS** (`147ms`)
-- `✓ [PH-02]` Block self-referral invites, self-referral attribution, and invalid referral codes $\rightarrow$ **PASS** (`24ms`)
-- `✓ [PH-03]` Attribute referred signup with `rewardRuleStatus=PENDING_BUSINESS_RULE` (`0` auto VEs), prevent duplicates, and expose via admin API $\rightarrow$ **PASS** (`152ms`)
-- `✓ [PH-04]` Snapshot `Withdrawal.payoutCurrency`, record `SandboxPaymentProvider` reference on approve, serialize concurrent duplicate `idempotencyKey`, and track `KPI-34` (`duplicateIdempotencyBlockedCount`) $\rightarrow$ **PASS** (`59ms`)
-- `✓ [PH-05]` Enforce mass-assignment blocking, currency allowlist, finite bounds, pagination clamping, ReDoS escape, and security headers $\rightarrow$ **PASS** (`30ms`)
-- `✓ [PH-06]` Report live DB ping, persistent/sandbox classification in `/api/health`, and mask URI secrets safely $\rightarrow$ **PASS** (`5ms`)
-- `✓ [PH-07]` Block NoSQL operator objects across auth/query/admin routes, handle missing resources, and enforce non-wildcard CORS $\rightarrow$ **PASS** (`40ms`)
+- `✓ [PH-01]` Assign unique `referralCode` at registration, validate publicly, and track referral invites $\rightarrow$ **PASS** (`139ms`)
+- `✓ [PH-02]` Block self-referral invites, self-referral attribution, and invalid referral codes $\rightarrow$ **PASS** (`17ms`)
+- `✓ [PH-03]` Attribute referred signup with `rewardRuleStatus=PENDING_BUSINESS_RULE` (`0` auto VEs), prevent duplicates, and expose via admin API $\rightarrow$ **PASS** (`149ms`)
+- `✓ [PH-04]` Snapshot `Withdrawal.payoutCurrency`, record `SandboxPaymentProvider` reference on approve, serialize concurrent duplicate `idempotencyKey`, and track `KPI-34` (`duplicateIdempotencyBlockedCount`) $\rightarrow$ **PASS** (`55ms`)
+- `✓ [PH-05]` Enforce mass-assignment blocking, currency allowlist, finite bounds, pagination clamping, ReDoS escape, and security headers $\rightarrow$ **PASS** (`26ms`)
+- `✓ [PH-06]` Report live DB ping, persistent/sandbox classification in `/api/health`, and mask URI secrets safely $\rightarrow$ **PASS** (`4ms`)
+- `✓ [PH-07]` Block NoSQL operator objects across auth/query/admin routes, handle missing resources, and enforce non-wildcard CORS $\rightarrow$ **PASS** (`37ms`)
+- `✓ [PH-08]` Prioritize `MONGODB_URI` over `MONGODB_URL`, preserve special characters unchanged, mask unencoded `@` passwords, and report `503` Atlas failure in production without embedded fallback $\rightarrow$ **PASS** (`5024ms`)
 
 ---
 

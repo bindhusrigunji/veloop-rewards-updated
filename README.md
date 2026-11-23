@@ -23,16 +23,16 @@ A full-stack MERN (MongoDB, Express.js, React 19, Node.js + TypeScript) fintech 
   - `npm test` (`tsx test/runTests.ts`): 23-case core suite (`TC-01`–`TC-23`)
   - `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`): 6-case withdrawal concurrency & state-transition suite (`WS-01`–`WS-06`)
   - `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`): 6-case KPI accuracy & UTC boundary suite (`KPI-TEST-01`–`KPI-TEST-06`)
-  - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): 7-case referral, payout sandbox provider, DB health & security hardening suite (`PH-01`–`PH-07`)
+  - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): 8-case referral, payout sandbox provider, DB env precedence/health & security hardening suite (`PH-01`–`PH-08`)
 
 ### Database & Embedded Storage Behavior (MongoDB, Mongoose & `MongoMemoryServer`)
 
 - **MongoDB & Mongoose:** Stores seven collections (`users`, `wallets`, `wallettransactions`, `withdrawals`, `payoutoptions`, `auditlogs`, `referrals`). Mongoose enforces TypeScript-backed schemas, field validation, unique/partial indexes, and atomic single-document `$gte` + `$inc` balance checks in `WalletService`.
 - **External vs. Embedded Connection (`connectDB()` in `/server/db.ts`):**
-  - Checks `process.env.MONGODB_URL || process.env.MONGODB_URI`.
-  - Uses external MongoDB only when non-empty, free of template placeholders (`<db_password>`, `<password>`, `MY_MONGODB_URI`, etc.), and reachable within `5000ms`.
-  - Otherwise falls back to `MongoMemoryServer` (`mode: 'embedded'`, `persistent: false`, `dataClassification: 'SIMULATED_SANDBOX_FALLBACK'`).
-- **Persistence After Restart:** Data in embedded `MongoMemoryServer` does **not** persist across restarts. Persistent storage requires configuring a reachable external `MONGODB_URI` / `MONGODB_URL` with an Atlas/DB IP allowlist and `JWT_SECRET` in production.
+  - Prioritizes canonical `process.env.MONGODB_URI` first, falling back to `process.env.MONGODB_URL` only when `MONGODB_URI` is unset/empty, and flags duplicate configuration (`duplicateEnvVarsDetected`).
+  - Passes the trimmed connection string unchanged to Mongoose (preserving special/percent-encoded characters) while inspecting host, database path, and `authSource` without logging credentials or full URIs.
+  - In development/testing (`NODE_ENV !== 'production'`), falls back to `MongoMemoryServer` (`mode: 'embedded'`, `persistent: false`, `dataClassification: 'SIMULATED_SANDBOX_FALLBACK'`) if external Atlas is unconfigured or unreachable.
+  - In production (`NODE_ENV === 'production'`), embedded fallback is disabled: if Atlas fails, `GET /api/health` reports HTTP `503` (`mode: 'atlas'`, `connected: false`, `persistent: false`, `errorCategory`, `envSource`) and never claims persistent storage.
 
 See [`Database_design.md`](./Database_design.md) and [`Wallet_Withdrawal_Security.md`](./Wallet_Withdrawal_Security.md) for schema and security audit details.
 

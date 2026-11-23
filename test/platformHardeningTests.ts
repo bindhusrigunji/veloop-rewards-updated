@@ -1,6 +1,15 @@
 import http from 'http';
 import { AddressInfo } from 'net';
-import { connectDB, closeDB, maskMongoUri, classifyMongoError, pingDB } from '../server/db.js';
+import {
+  connectDB,
+  closeDB,
+  getDBStatus,
+  maskMongoUri,
+  classifyMongoError,
+  pingDB,
+  resolveMongoEnvConfig,
+  inspectMongoUri
+} from '../server/db.js';
 import { createApp } from '../server/app.js';
 import { seedInitialData } from '../server/seed/seedData.js';
 import { User } from '../server/models/User.js';
@@ -426,6 +435,92 @@ async function runPlatformHardeningSuite() {
         assert(missingWdlRes.status === 404, `Missing withdrawal lookup must return 404, got ${missingWdlRes.status}`);
 
         return 'NoSQL operator injection blocked (400 across login/query/reject/metadata); non-wildcard CORS verified; 404 verified';
+      }
+    );
+
+    // PH-08: MongoDB environment-variable precedence, URI integrity, special-character masking & production failure reporting
+    await runCase(
+      'PH-08',
+      'Prioritize MONGODB_URI over MONGODB_URL, preserve special characters unchanged, mask unencoded @ passwords, and report 503 Atlas failure in production without embedded fallback',
+      async () => {
+        // 1) Both MONGODB_URI and MONGODB_URL set -> MONGODB_URI must win & flag duplicate
+        const specialUri =
+          'mongodb+srv://bindhusrigunji947_db_user:P%40ss%23w0rd%21@cluster0.zvfcale.mongodb.net/veloop_rewards?retryWrites=true&w=majority';
+        const bothResolved = resolveMongoEnvConfig({
+          MONGODB_URI: `  "${specialUri}"  `,
+          MONGODB_URL: 'mongodb+srv://stale_user:old_pass@cluster0.zvfcale.mongodb.net/veloop_rewards'
+        } as NodeJS.ProcessEnv);
+        assert(bothResolved.envSource === 'MONGODB_URI', `Expected MONGODB_URI precedence, got ${bothResolved.envSource}`);
+        assert(bothResolved.duplicateEnvVarsDetected === true, 'Must flag duplicate Mongo env variables');
+        assert(
+          bothResolved.configuredEnvVars.join(',') === 'MONGODB_URI,MONGODB_URL',
+          `Unexpected configuredEnvVars: ${bothResolved.configuredEnvVars}`
+        );
+        assert(bothResolved.uri === specialUri, 'Must trim outer quotes/spaces while keeping %40/%23/%21 unchanged');
+        assert(bothResolved.hadWrappingQuotes === true, 'Must detect stripped wrapping quotes');
+
+        // 2) Legacy fallback to MONGODB_URL only when MONGODB_URI is empty/whitespace
+        const fallbackResolved = resolveMongoEnvConfig({
+          MONGODB_URI: '   ',
+          MONGODB_URL: 'mongodb+srv://only_url:Pass%401@cluster0.zvfcale.mongodb.net/veloop_rewards'
+        } as NodeJS.ProcessEnv);
+        assert(fallbackResolved.envSource === 'MONGODB_URL', `Expected MONGODB_URL fallback, got ${fallbackResolved.envSource}`);
+        assert(fallbackResolved.duplicateEnvVarsDetected === false, 'No duplicate when MONGODB_URI is blank');
+
+        // 3) URI inspection & password masking with unencoded @ in password
+        const diag = inspectMongoUri(specialUri);
+        assert(diag.schemeValid === true && diag.uriHost === 'cluster0.zvfcale.mongodb.net', 'Host extracted cleanly');
+        assert(diag.uriDatabase === 'veloop_rewards', `Expected db veloop_rewards, got ${diag.uriDatabase}`);
+        assert(diag.authSource === 'admin (SRV default)', `Expected SRV default authSource, got ${diag.authSource}`);
+        assert(!diag.hasUnencodedAtInCredentials, 'Encoded %40 must not trigger unencoded-@ warning');
+
+        const unencodedAtUri = 'mongodb+srv://user:sec@ret@cluster0.zvfcale.mongodb.net/veloop_rewards';
+        const unencodedDiag = inspectMongoUri(unencodedAtUri);
+        assert(unencodedDiag.hasUnencodedAtInCredentials === true, 'Must detect unencoded @ inside password');
+        const maskedUnencoded = maskMongoUri(unencodedAtUri);
+        assert(
+          !maskedUnencoded.includes('sec') && !maskedUnencoded.includes('ret') && maskedUnencoded.includes('****'),
+          `Masked URI must hide full password even with unencoded @, got ${maskedUnencoded}`
+        );
+
+        // 4) Production mode must NOT fall back to embedded MongoMemoryServer when Atlas fails
+        const prevNodeEnv = process.env.NODE_ENV;
+        const prevUri = process.env.MONGODB_URI;
+        const prevUrl = process.env.MONGODB_URL;
+        try {
+          process.env.NODE_ENV = 'production';
+          process.env.MONGODB_URI = 'mongodb://bindhusrigunji947_db_user:Bad%40Pass@127.0.0.1:1/veloop_rewards?authSource=admin';
+          process.env.MONGODB_URL = 'mongodb+srv://stale:stale@cluster0.zvfcale.mongodb.net/veloop_rewards';
+
+          const prodResult = await connectDB();
+          assert(prodResult === '', 'Production Atlas failure must not return embedded MongoMemoryServer URI');
+
+          const prodStatus = getDBStatus();
+          assert(prodStatus.mode === 'atlas', `Expected mode=atlas in production failure, got ${prodStatus.mode}`);
+          assert(prodStatus.connected === false && prodStatus.persistent === false, 'Production failure must report connected=false, persistent=false');
+          assert(prodStatus.dataClassification === 'ATLAS_CONNECTION_FAILED', 'Expected ATLAS_CONNECTION_FAILED classification');
+          assert(prodStatus.envSource === 'MONGODB_URI', `Expected envSource=MONGODB_URI, got ${prodStatus.envSource}`);
+          assert(prodStatus.duplicateEnvVarsDetected === true, 'Production diagnostics must warn about duplicate env vars');
+          assert(!JSON.stringify(prodStatus).includes('Bad%40Pass'), 'Status JSON must never contain URI password');
+
+          const prodHealthRes = await fetch(`${baseUrl}/health`);
+          const prodHealthData: any = await prodHealthRes.json();
+          assert(prodHealthRes.status === 503 && prodHealthData.status === 'degraded', `Expected 503 degraded in production failure, got ${prodHealthRes.status}`);
+          assert(prodHealthData.database.mode === 'atlas' && prodHealthData.database.persistent === false, '/api/health must not report embedded persistence');
+          assert(prodHealthData.database.pingOk === false, '/api/health must report pingOk=false');
+
+          const prodApiRes = await fetch(`${baseUrl}/payout/options`);
+          assert(prodApiRes.status === 503, `Non-health API routes must return 503 when production DB is down, got ${prodApiRes.status}`);
+        } finally {
+          process.env.NODE_ENV = prevNodeEnv;
+          if (prevUri === undefined) delete process.env.MONGODB_URI;
+          else process.env.MONGODB_URI = prevUri;
+          if (prevUrl === undefined) delete process.env.MONGODB_URL;
+          else process.env.MONGODB_URL = prevUrl;
+          await connectDB();
+        }
+
+        return 'MONGODB_URI prioritized over MONGODB_URL; special chars preserved; unencoded-@ masked; production 503 failure & no embedded fallback verified';
       }
     );
   } finally {

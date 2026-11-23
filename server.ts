@@ -1,7 +1,8 @@
+import 'dotenv/config';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import express from 'express';
-import { connectDB, maskMongoUri } from './server/db.js';
+import { connectDB, getDBStatus } from './server/db.js';
 import { seedInitialData } from './server/seed/seedData.js';
 import { createApp } from './server/app.js';
 
@@ -13,21 +14,34 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 async function bootstrap() {
   console.log('--- VELoop Rewards Backend Starting ---');
-  console.log('MONGODB_URL / MONGODB_URI exists:',
-    Boolean(process.env.MONGODB_URL || process.env.MONGODB_URI));
+  console.log(
+    'MongoDB env presence -> MONGODB_URI:',
+    Boolean(process.env.MONGODB_URI?.trim()),
+    '| MONGODB_URL:',
+    Boolean(process.env.MONGODB_URL?.trim())
+  );
 
   try {
-    const mongoUri = await connectDB();
-    console.log(`MongoDB Ready: ${maskMongoUri(mongoUri)}`);
+    await connectDB();
+    const status = getDBStatus();
+    console.log(
+      `MongoDB Status: mode=${status.mode}, connected=${status.connected}, persistent=${status.persistent}, envSource=${status.envSource}, host=${status.uriHost || 'embedded'}`
+    );
   } catch (err: any) {
     console.log('Failed to initialize MongoDB:', err?.message || err);
     process.exit(1);
   }
 
-  try {
-    await seedInitialData();
-  } catch (err: any) {
-    console.log('Error seeding initial data:', err?.message || err);
+  if (getDBStatus().connected) {
+    try {
+      await seedInitialData();
+    } catch (err: any) {
+      console.log('Error seeding initial data:', err?.message || err);
+    }
+  } else {
+    console.log(
+      '[MongoDB WARNING] Database not connected; skipping initial seed so /api/health remains active for diagnostics.'
+    );
   }
 
   const app = createApp();
