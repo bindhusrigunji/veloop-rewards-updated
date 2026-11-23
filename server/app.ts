@@ -11,6 +11,7 @@ import { getDBStatus, pingDB } from './db.js';
 export function createApp() {
   const app = express();
 
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -19,7 +20,45 @@ export function createApp() {
     next();
   });
 
-  app.use(cors());
+  const configuredOrigins = (process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (process.env.APP_URL && !process.env.APP_URL.includes('MY_APP_URL')) {
+    try {
+      configuredOrigins.push(new URL(process.env.APP_URL).origin);
+    } catch {
+      // ignore malformed optional APP_URL
+    }
+  }
+  const allowlist = new Set(configuredOrigins);
+
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        // Allow same-origin requests, server-side calls, and tools without Origin header
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        if (allowlist.has(origin)) {
+          callback(null, true);
+          return;
+        }
+        // Allow localhost / loopback in non-production for Vite/dev previews
+        if (
+          process.env.NODE_ENV !== 'production' &&
+          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+        ) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
+      methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization']
+    })
+  );
   app.use(express.json({ limit: '100kb' }));
   app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 

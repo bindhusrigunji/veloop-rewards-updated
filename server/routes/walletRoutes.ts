@@ -3,7 +3,11 @@ import { authenticateToken, AuthRequest, requireAdmin } from '../middleware/auth
 import { WalletService } from '../services/walletService.js';
 import { Withdrawal } from '../models/Withdrawal.js';
 import { WalletTransaction } from '../models/WalletTransaction.js';
+import { Wallet } from '../models/Wallet.js';
+import { AuditLog } from '../models/AuditLog.js';
+import { User } from '../models/User.js';
 import { CurrencyType } from '../models/Wallet.js';
+import { parseOptionalStringParam } from '../utils/validation.js';
 
 const router = Router();
 
@@ -80,16 +84,21 @@ router.get('/transactions', authenticateToken, async (req: AuthRequest, res: Res
     const rawLimit = parseInt(req.query.limit as string, 10);
     const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
     const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, rawLimit)) : 15;
-    const currency = (req.query.currency as string) || 'ALL';
-    const type = (req.query.type as string) || 'ALL';
-    const source = (req.query.source as string) || 'ALL';
+    const currencyCheck = parseOptionalStringParam(req.query.currency, 32);
+    const typeCheck = parseOptionalStringParam(req.query.type, 32);
+    const sourceCheck = parseOptionalStringParam(req.query.source, 64);
+
+    if (!currencyCheck.valid || !typeCheck.valid || !sourceCheck.valid) {
+      res.status(400).json({ success: false, message: 'Invalid filter query parameter format' });
+      return;
+    }
 
     const result = await WalletService.getTransactions(userId, {
       page,
       limit,
-      currency,
-      type,
-      source
+      currency: currencyCheck.value || 'ALL',
+      type: typeCheck.value || 'ALL',
+      source: sourceCheck.value || 'ALL'
     });
 
     res.json({
@@ -198,24 +207,46 @@ router.post('/spin', authenticateToken, async (req: AuthRequest, res: Response):
 
 router.post('/credit', authenticateToken, requireAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { targetUserId, currency, amount, description } = req.body;
+    const { targetUserId, currency, amount, description } =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
     const numAmount = Number(amount);
-    if (!targetUserId || !currency || !Number.isFinite(numAmount) || numAmount <= 0) {
+    if (
+      typeof targetUserId !== 'string' ||
+      !targetUserId.trim() ||
+      typeof currency !== 'string' ||
+      (description !== undefined && typeof description !== 'string') ||
+      !Number.isFinite(numAmount) ||
+      numAmount <= 0
+    ) {
       res.status(400).json({ success: false, message: 'targetUserId, valid currency, and positive finite amount required' });
       return;
     }
 
+    const user = await User.findOne({ userId: targetUserId.trim() });
+    if (!user) {
+      res.status(404).json({ success: false, message: 'Target user does not exist' });
+      return;
+    }
+
     const result = await WalletService.creditWallet({
-      userId: String(targetUserId),
-      currency,
+      userId: user.userId,
+      currency: currency.trim().toLowerCase() as CurrencyType,
       amount: numAmount,
       source: 'ADMIN_CREDIT',
-      description: description || `Admin manual credit by ${req.user!.email}`
+      description: description?.trim() || `Admin manual credit by ${req.user!.email}`
+    });
+
+    await AuditLog.create({
+      actorId: req.user!.userId,
+      action: 'ADMIN_WALLET_CREDIT',
+      targetUserId: user.userId,
+      targetType: 'Wallet',
+      metadata: { currency: currency.trim().toLowerCase(), amount: numAmount, reason: description?.trim() || null }
     });
 
     res.json({
       success: true,
-      message: `Credited ${numAmount} ${String(currency).toUpperCase()} to user ${targetUserId}`,
+      message: `Credited ${numAmount} ${currency.trim().toUpperCase()} to user ${user.userId}`,
       wallet: result.wallet,
       transaction: result.transaction
     });
@@ -226,24 +257,46 @@ router.post('/credit', authenticateToken, requireAdmin, async (req: AuthRequest,
 
 router.post('/debit', authenticateToken, requireAdmin, async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { targetUserId, currency, amount, description } = req.body;
+    const { targetUserId, currency, amount, description } =
+      req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
     const numAmount = Number(amount);
-    if (!targetUserId || !currency || !Number.isFinite(numAmount) || numAmount <= 0) {
+    if (
+      typeof targetUserId !== 'string' ||
+      !targetUserId.trim() ||
+      typeof currency !== 'string' ||
+      (description !== undefined && typeof description !== 'string') ||
+      !Number.isFinite(numAmount) ||
+      numAmount <= 0
+    ) {
       res.status(400).json({ success: false, message: 'targetUserId, valid currency, and positive finite amount required' });
       return;
     }
 
+    const user = await User.findOne({ userId: targetUserId.trim() });
+    if (!user) {
+      res.status(404).json({ success: false, message: 'Target user does not exist' });
+      return;
+    }
+
     const result = await WalletService.debitWallet({
-      userId: String(targetUserId),
-      currency,
+      userId: user.userId,
+      currency: currency.trim().toLowerCase() as CurrencyType,
       amount: numAmount,
       source: 'ADMIN_DEBIT',
-      description: description || `Admin manual debit by ${req.user!.email}`
+      description: description?.trim() || `Admin manual debit by ${req.user!.email}`
+    });
+
+    await AuditLog.create({
+      actorId: req.user!.userId,
+      action: 'ADMIN_WALLET_DEBIT',
+      targetUserId: user.userId,
+      targetType: 'Wallet',
+      metadata: { currency: currency.trim().toLowerCase(), amount: numAmount, reason: description?.trim() || null }
     });
 
     res.json({
       success: true,
-      message: `Debited ${numAmount} ${String(currency).toUpperCase()} from user ${targetUserId}`,
+      message: `Debited ${numAmount} ${currency.trim().toUpperCase()} from user ${user.userId}`,
       wallet: result.wallet,
       transaction: result.transaction
     });

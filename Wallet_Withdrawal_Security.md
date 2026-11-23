@@ -102,14 +102,13 @@
   - Wraps `WalletService.creditWallet()` in a `try/catch` compensating rollback: if crediting the refund throws an error, the `Withdrawal` status is reverted from `REJECTED` back to `PENDING` (unsetting `processedAt` and `rejectionReason`) before rethrowing.
   - Upon successful refund credit, writes an `AuditLog` (`WITHDRAWAL_REJECTED_REFUNDED`).
 
-### 3.3 Idempotency Key Handling & Limitations
-- **Implementation (`PayoutService.requestWithdrawal`, lines 86–95; `/server/models/Withdrawal.ts`, line 50):**
-  - Checks `Withdrawal.findOne({ idempotencyKey, userId, createdAt: { $gte: new Date(Date.now() - 60 * 1000) } })`. If matched, returns the original `Withdrawal` without calling `debitWallet()`.
-- **Verified Limitations:**
-  1. **Optional Field:** Requests omitting `idempotencyKey` have no duplicate-submission protection beyond the IP rate limiter.
-  2. **Short 60-Second TTL:** Resubmitting the same key after 60 seconds creates a second withdrawal and debits the wallet again.
-  3. **Non-Unique Index + Check-Then-Act Race:** `WithdrawalSchema` has `idempotencyKey: { type: String, index: true }` (not `unique`). Two simultaneous requests with the same `idempotencyKey` can both pass `Withdrawal.findOne()` before either saves the `Withdrawal`, resulting in double deduction.
-  4. **No Request-Body Hash Check:** Reusing an `idempotencyKey` within 60s with a different `optionId` or `payoutDetails` silently returns the first withdrawal rather than returning an idempotency mismatch error.
+### 3.3 Idempotency Key Handling & Hardening
+- **Implementation (`PayoutService.requestWithdrawal`, `/server/services/payoutService.ts`, `/server/models/Withdrawal.ts`):**
+  - Checks `Withdrawal.findOne({ idempotencyKey, userId, createdAt: { $gte: new Date(Date.now() - 60 * 1000) } })`. If matched, records an `AuditLog` (`action: 'WITHDRAWAL_IDEMPOTENCY_REPLAY'`) for `KPI-34` and returns the original `Withdrawal` without calling `debitWallet()`.
+  - Backed by a partial unique index `{ userId: 1, idempotencyKey: 1 }` (`partialFilterExpression: { idempotencyKey: { $type: 'string' } }`) on `WithdrawalSchema`; concurrent race hits catching MongoDB `11000` also record `WITHDRAWAL_IDEMPOTENCY_REPLAY` (`PH-04`) and roll back any duplicate wallet reservation cleanly.
+- **Remaining Limitations:**
+  1. **Optional Field:** Requests omitting `idempotencyKey` rely on the route IP rate limiter (`5` requests / `10s`).
+  2. **Window-Based Replay vs Permanent Key Ownership:** Because `{ userId, idempotencyKey }` is globally unique when provided, reusing an old key cleanly returns/blocks rather than silently creating duplicates; adding an explicit request-body digest check remains a future enhancement if callers expect payload-mismatch errors.
 
 ---
 
@@ -129,32 +128,31 @@
 
 ## 5. Verified Race Conditions, Missing Transactions & Security Gaps
 
-1. **[RESOLVED for State Transitions] Double-Refund & Concurrent State-Transition Race in Admin Approval/Rejection (`PayoutService.approveWithdrawal` & `rejectWithdrawal`):**
-   - *Previous Vulnerability:* `rejectWithdrawal()` omitted `'APPROVED'` from its status guard, credited the user's wallet before persisting `status = 'REJECTED'`, and both methods used non-atomic `findOne()` followed by `.save()`.
-   - *Implemented Fix (`/server/services/payoutService.ts`):* Replaced read-modify-write with atomic conditional `Withdrawal.findOneAndUpdate({ withdrawalId, status: { $in: ['PENDING', 'PROCESSING'] } }, ...)` state claims prior to issuing a `REFUND` credit, plus a pre-credit `WalletTransaction.findOne({ ..., source: 'REFUND' })` check and compensating revert on `creditWallet()` failure.
-   - *Remaining Limitation:* Because sandbox `MongoMemoryServer` runs as a standalone node without multi-document `ClientSession` transactions, claiming `Withdrawal` (`REJECTED`), crediting `Wallet`, inserting the `REFUND` `WalletTransaction`, and writing `AuditLog` remain separate database operations. If the Node process crashes *after* `creditWallet()` succeeds and *before* `AuditLog.create()` finishes, the `Withdrawal` stays `REJECTED` and the refund is applied cleanly, though the audit record would be absent; similarly, if `creditWallet()` itself fails on a withdrawal that was originally `'PROCESSING'`, the compensating rollback resets `status` to `'PENDING'`.
+1. **[RESOLVED for State Transitions & Provider Rollback] Double-Refund & Concurrent State-Transition Race in Admin Approval/Rejection (`PayoutService.approveWithdrawal` & `rejectWithdrawal`):**
+   - *Implemented Fix (`/server/services/payoutService.ts`):* Replaced read-modify-write with atomic conditional `Withdrawal.findOneAndUpdate({ withdrawalId, status: { $in: ['PENDING', 'PROCESSING'] } }, ...)` state claims prior to issuing a `REFUND` credit, added compensating rollback if `SandboxPaymentProvider.executePayout(...)` throws during approval, added a pre-credit `WalletTransaction.findOne({ ..., source: 'REFUND' })` check, and added compensating revert on `creditWallet()` failure.
+   - *Remaining Limitation:* Because sandbox `MongoMemoryServer` runs as a standalone node without multi-document `ClientSession` transactions, claiming `Withdrawal`, crediting `Wallet`, inserting `WalletTransaction`, and writing `AuditLog` remain separate sequential operations.
 
 2. **Missing Multi-Document Transactions Across Wallet + Ledger/Withdrawal Writes:**
-   - Because `WalletService` and `PayoutService` do not use Mongoose `startSession()` / `withTransaction()`, a failure between `Wallet.findOneAndUpdate()` and `WalletTransaction.create()` / `Withdrawal.create()` can desynchronize wallet balances from the ledger or omit a `Withdrawal` document after funds were debited.
+   - Because `WalletService` and `PayoutService` do not use Mongoose `startSession()` / `withTransaction()`, a failure between `Wallet.findOneAndUpdate()` and `WalletTransaction.create()` / `Withdrawal.create()` requires compensating rollbacks (already applied in `PayoutService`) rather than native DB transaction rollback.
 
-3. **Concurrent Double-Claim Race on `POST /api/wallet/claim-daily` (`/server/routes/walletRoutes.ts`, lines 112–149):**
-   - Queries `WalletTransaction.findOne({ userId, source: 'DAILY_REWARD', createdAt: ... })` and then credits `+250 ves` and `+1 spin`. Parallel requests submitted simultaneously can both pass the `findOne` cooldown check before either writes the `DAILY_REWARD` transaction, granting multiple daily payouts.
+3. **Concurrent Double-Claim Race on `POST /api/wallet/claim-daily` (`/server/routes/walletRoutes.ts`):**
+   - Queries `WalletTransaction.findOne({ userId, source: 'DAILY_REWARD', createdAt: ... })` and then credits `+250 ves` and `+1 spin`. Parallel requests submitted simultaneously can still race the cooldown check before the first transaction commits.
 
-4. **Concurrent Idempotency Race on `POST /api/withdrawals` (`PayoutService.requestWithdrawal`, lines 86–95):**
-   - Because `idempotencyKey` is checked with `findOne()` rather than enforced via a unique index, simultaneous requests with the same key can both pass and double-debit.
+4. **[RESOLVED] Concurrent Idempotency Race on `POST /api/withdrawals` (`PayoutService.requestWithdrawal`):**
+   - Enforced via partial unique index `{ userId: 1, idempotencyKey: 1 }`, duplicate-key rollback compensation, and `WITHDRAWAL_IDEMPOTENCY_REPLAY` audit logging (`PH-04`). Requests omitting `idempotencyKey` still depend on rate limiting.
 
-5. **Hardcoded Fallback `JWT_SECRET` (`/server/middleware/auth.ts`, line 5):**
-   - `export const JWT_SECRET = process.env.JWT_SECRET || 'veloop-production-grade-jwt-secret-key-9988'`. If `JWT_SECRET` is omitted from environment secrets in deployment, an attacker can forge valid admin JWTs. No startup check fails fast when `NODE_ENV === 'production'` and `JWT_SECRET` is unset.
+5. **[RESOLVED] Hardcoded Fallback `JWT_SECRET`, Wildcard CORS & Unchecked Inputs (`/server/middleware/auth.ts`, `/server/app.ts`, `/server/utils/validation.ts`):**
+   - Replaced hardcoded JWT fallback string with ephemeral `crypto.randomBytes(32).toString('hex')` in dev/test and kept fail-fast startup rejection in `NODE_ENV=production` when `JWT_SECRET` (`>= 16` chars) is missing.
+   - Enabled `app.set('trust proxy', 1)`, replaced bare wildcard `cors()` with origin-checked CORS (`CORS_ORIGIN` / `APP_URL` + localhost in non-production), and added strict string/object input validation blocking `$`-prefixed NoSQL operator keys across auth, wallet, withdrawal, referral, and admin routes (`PH-07`).
 
-6. **Duplicate Admin Credit/Debit Endpoints Bypassing Audit Trail (`POST /api/wallet/credit` & `/debit` vs `/api/admin/wallet/credit` & `/debit`):**
-   - `/server/routes/walletRoutes.ts` exposes admin-only `POST /api/wallet/credit` (line 197) and `POST /api/wallet/debit` (line 224) which call `WalletService` **without** verifying `User.exists()` or creating an `AuditLog` record, whereas `/server/routes/adminRoutes.ts` creates `AuditLog` entries (`ADMIN_WALLET_CREDIT`, `ADMIN_WALLET_DEBIT`) and validates user existence. Neither pair enforces runtime `currency` enum checks before `WalletService` or `Number.isFinite(amount)`.
+6. **[RESOLVED] Legacy Admin Credit/Debit Audit & Validation Parity (`POST /api/wallet/credit` & `/debit`):**
+   - Aligned `/server/routes/walletRoutes.ts` admin credit/debit endpoints with `/server/routes/adminRoutes.ts` (`User.exists()`, runtime currency allowlist, finite positive bounds, and `AuditLog` persistence).
 
 7. **Per-Process In-Memory Rate Limiter (`/server/middleware/rateLimiter.ts`):**
-   - `ipRequestMap` stores counters only in local Node memory without periodic expired-key cleanup (unbounded memory growth under traffic/spoofed headers), falls back to `req.headers['x-forwarded-for']`, and does not enforce limits across horizontally scaled server instances.
+   - Now normalizes `req.ip` and comma-separated `x-forwarded-for` behind Render's proxy, though counters remain in local Node memory and do not share limits across multiple horizontally scaled instances.
 
-8. **Unbounded Query Limits & Weak Withdrawal Lookup (`/server/routes/adminRoutes.ts`, `withdrawalRoutes.ts`):**
-   - `GET /api/admin/analytics` runs unbounded `.find({}).lean()` across all `User`, `Wallet`, `WalletTransaction`, and `Withdrawal` collections in memory (performance/OOM risk at production scale).
-   - `Withdrawal.currency` stores `'ves'` without persisting `payoutCurrency` (`INR`/`USD`), relying on `PayoutOption` joins/metadata.
+8. **Unbounded Analytics Collection Scans (`/server/services/analyticsService.ts`):**
+   - `GET /api/admin/analytics` loads `.lean()` documents into memory rather than native `$group` pipelines (acceptable at sandbox scale; migrate to DB aggregations at large production volume).
 
 9. **Session Duration & Missing Auth Hardening:**
    - JWT `expiresIn: '7d'` has no token revocation/blocklist (other than changing `accountStatus` to `'suspended'`), no refresh-token rotation, and no admin MFA enforcement.
@@ -186,7 +184,7 @@
 ### 7.1 Regression Verification (`npm test`)
 Executed `npm test` (`tsx test/runTests.ts`) against the updated `PayoutService`:
 - **Existing Withdrawal & Admin Cases (`TC-14`, `TC-15`, `TC-16`, `TC-17`):** All passed (`PASS`).
-- **Suite Summary:** `23 Total` | `21 PASS` | `0 FAIL` | `2 NOT_TESTABLE` (`TC-19` Referral invite conversion rate missing schema; `TC-23` Live external MongoDB Atlas connection unavailable in standalone sandbox container).
+- **Suite Summary:** `23 Total` | `22 PASS` | `0 FAIL` | `1 NOT_TESTABLE` (`TC-23` Live external MongoDB Atlas connection unavailable in standalone sandbox container). Additionally, `npm run test:hardening` (`PH-01`–`PH-07`) passed all `7` checks verifying idempotency race serialization, `SandboxPaymentProvider` rollback/refs, NoSQL operator blocking, and non-wildcard CORS.
 
 ### 7.2 Withdrawal State-Transition & Concurrency Suite (`npm run test:security`)
 Executed `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`), running live HTTP `PATCH /api/admin/withdrawals/:id/approve` and `PATCH /api/admin/withdrawals/:id/reject` requests and inspecting `Withdrawal`, `Wallet`, `WalletTransaction`, and `AuditLog` documents:

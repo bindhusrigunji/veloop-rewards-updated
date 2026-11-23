@@ -163,6 +163,54 @@ export const ApiDocsPage: React.FC = () => {
           path: '/api/admin/db-reconnect',
           auth: 'Admin JWT',
           description: 'Triggers reconnection attempt to MongoDB Atlas cluster if IP whitelist was just updated.'
+        },
+        {
+          method: 'GET',
+          path: '/api/admin/analytics?currency=ALL&source=ALL',
+          auth: 'Admin JWT',
+          description: 'Returns UTC-normalized dashboard KPIs, ledger integrity checks, wallet reconciliation, source breakdowns, and simulated environment notices.'
+        },
+        {
+          method: 'GET',
+          path: '/api/admin/referrals',
+          auth: 'Admin JWT',
+          description: 'Returns referral invites, attribution statuses, conversion rates, and business-rule payout lock summary.'
+        },
+        {
+          method: 'GET',
+          path: '/api/admin/user-conflicts',
+          auth: 'Admin JWT',
+          description: 'Runs non-destructive audit for canonical duplicate emails, users missing wallets, and orphan wallets.'
+        }
+      ]
+    },
+    {
+      group: 'Referral Program & Platform Health',
+      items: [
+        {
+          method: 'GET',
+          path: '/api/referrals/validate/:code',
+          auth: 'Public',
+          description: 'Validates whether a referral code exists and belongs to an active user account.'
+        },
+        {
+          method: 'GET',
+          path: '/api/referrals/me',
+          auth: 'Bearer JWT',
+          description: 'Returns the authenticated user referral code, invite list, conversion metrics, and PENDING_BUSINESS_RULE notice.'
+        },
+        {
+          method: 'POST',
+          path: '/api/referrals/invite',
+          auth: 'Bearer JWT',
+          description: 'Records an invite for a prospective user email while enforcing self-referral and duplicate-invite blocks (0 automated VEs until approved).',
+          body: { refereeEmail: 'friend@example.com' }
+        },
+        {
+          method: 'GET',
+          path: '/api/health',
+          auth: 'Public',
+          description: 'Returns application health, live MongoDB ping latency, persistence status (true for Atlas, false for embedded fallback), and data classification.'
         }
       ]
     }

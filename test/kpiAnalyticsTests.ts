@@ -102,6 +102,7 @@ async function runKpiAnalyticsSuite() {
         assert(k.walletReconciliationDiscrepanciesCount === 0, `Expected KPI-31=0, got ${k.walletReconciliationDiscrepanciesCount}`);
         assert(k.walletReconciliationMatched === true, 'walletReconciliationMatched must be true');
         assert(k.avgVesTransactionSize === 5166.67, `Expected KPI-33=5166.67, got ${k.avgVesTransactionSize}`);
+        assert(k.duplicateIdempotencyBlockedCount === 0, `Expected KPI-34=0 on baseline, got ${k.duplicateIdempotencyBlockedCount}`);
 
         // Count separation: 5 VEs credits vs 9 all-currency credits
         assert(k.totalCreditsCount === 5, `Expected 5 VEs credits, got ${k.totalCreditsCount}`);
@@ -437,6 +438,7 @@ async function runKpiAnalyticsSuite() {
         assert(hk.ledgerArithmeticIntegrityPct === 0 && hk.ledgerRowsCheckedCount === 0, 'Empty ledger integrity must be 0 with 0 checked');
         assert(hk.walletReconciliationDiscrepanciesCount === 0 && hk.walletReconciliationMatched === true, 'Empty reconciliation must have 0 discrepancies');
         assert(hk.avgVesTransactionSize === 0, 'Empty avg tx size must be 0');
+        assert(hk.duplicateIdempotencyBlockedCount === 0, 'Empty duplicate idempotency blocks must be 0');
         assert(hk.withdrawalApprovalRatePct === 0, 'Empty withdrawal approval rate must be 0');
 
         // Also delete admin user to verify AnalyticsService with 100% empty DB (0 users)

@@ -3,6 +3,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth.js';
 import { rateLimiter } from '../middleware/rateLimiter.js';
 import { PayoutService } from '../services/payoutService.js';
 import { Withdrawal } from '../models/Withdrawal.js';
+import { hasUnsafeMongoKeys, parseOptionalStringParam } from '../utils/validation.js';
 
 const router = Router();
 
@@ -18,21 +19,27 @@ router.post(
   async (req: AuthRequest, res: Response): Promise<void> => {
     try {
       const userId = req.user!.userId;
-      const { optionId, payoutDetails, idempotencyKey } = req.body;
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+      const { optionId, payoutDetails, idempotencyKey } = body;
 
-      if (!optionId) {
-        res.status(400).json({ success: false, message: 'Please select a payout option voucher' });
+      if (!optionId || typeof optionId !== 'string' || !optionId.trim() || optionId.length > 100) {
+        res.status(400).json({ success: false, message: 'Please select a valid payout option voucher' });
         return;
       }
 
-      if (!payoutDetails) {
-        res.status(400).json({ success: false, message: 'Payout delivery details are required' });
+      if (!payoutDetails || hasUnsafeMongoKeys(payoutDetails)) {
+        res.status(400).json({ success: false, message: 'Valid payout delivery details are required' });
+        return;
+      }
+
+      if (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || idempotencyKey.length > 128)) {
+        res.status(400).json({ success: false, message: 'idempotencyKey must be a string up to 128 characters' });
         return;
       }
 
       const withdrawal = await PayoutService.requestWithdrawal({
         userId,
-        optionId,
+        optionId: optionId.trim(),
         payoutDetails,
         idempotencyKey
       });
@@ -58,7 +65,12 @@ router.get('/', authenticateToken, async (req: AuthRequest, res: Response): Prom
     const rawLimit = parseInt(req.query.limit as string, 10);
     const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
     const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, rawLimit)) : 20;
-    const status = req.query.status as string;
+    const statusCheck = parseOptionalStringParam(req.query.status, 32);
+    if (!statusCheck.valid) {
+      res.status(400).json({ success: false, message: 'Invalid status filter format' });
+      return;
+    }
+    const status = statusCheck.value;
 
     const query: Record<string, any> = { userId };
     if (status && status !== 'ALL') {

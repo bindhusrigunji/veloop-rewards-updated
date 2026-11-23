@@ -200,6 +200,7 @@ export interface AdminAnalyticsResponse {
     walletReconciliationCheckedWallets: number;
     walletReconciliationMatched: boolean;
     avgVesTransactionSize: number;
+    duplicateIdempotencyBlockedCount?: number;
   };
   withdrawalStats: {
     totalCount: number;

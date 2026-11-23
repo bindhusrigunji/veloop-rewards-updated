@@ -171,9 +171,9 @@
 All executive analytics metrics are computed dynamically in Node.js TypeScript service/route modules from MongoDB/Mongoose collections (no separate batch worker or materialized analytics table exists):
 
 1. **`GET /api/admin/analytics` (`/server/routes/adminRoutes.ts` $\rightarrow$ `AnalyticsService.getAdminAnalytics` in `/server/services/analyticsService.ts`):**
-   - Loads `User`, `Wallet`, `WalletTransaction`, `Withdrawal`, `PayoutOption`, lifetime `COMPLETED` `WalletTransaction`, and `Referral` records in `Promise.all(...)`.
-   - Returns all `27` Validated KPIs (`KPI-01`, `03`, `04`, `11`–`15`, `18`, `19`, `22`–`25`, `28`–`31`, `33`, `35`–`38`, `42`–`45`) plus the `3` existing confirmation-pending KPIs (`KPI-02`, `21`, `39`).
-   - Enforces `status === 'COMPLETED'` on value/reward/trend/reconciliation metrics while evaluating `KPI-30` arithmetic integrity across all matched rows.
+   - Loads `User`, `Wallet`, `WalletTransaction`, `Withdrawal`, `PayoutOption`, lifetime `COMPLETED` `WalletTransaction`, `Referral`, and `WITHDRAWAL_IDEMPOTENCY_REPLAY` `AuditLog` records in `Promise.all(...)`.
+   - Returns all `28` Validated KPIs (`KPI-01`, `03`, `04`, `11`–`15`, `18`, `19`, `22`–`25`, `28`–`31`, `33`, `34`, `35`–`38`, `42`–`45`) plus the `3` existing confirmation-pending KPIs (`KPI-02`, `21`, `39`).
+   - Enforces `status === 'COMPLETED'` on value/reward/trend/reconciliation metrics while evaluating `KPI-30` arithmetic integrity across all matched rows and counting blocked idempotency replays (`KPI-34`: `duplicateIdempotencyBlockedCount`) over the active UTC window.
    - Cleanly separates **VEs** counts from **all-currency** counts and tags every response with `dataOrigin` and `dateFilter: { timezone: 'UTC', startDateUtc, endDateUtc }`.
 2. **`GET /api/admin/referrals`**: Returns referral attribution list, conversion rate (`KPI-45`), and explicit `PENDING_BUSINESS_RULE` payout lock notice.
 3. **`GET /api/admin/user-conflicts`**: Audits `User` and `Wallet` non-destructively for duplicate canonical emails, non-admin users missing wallets, and orphan wallets.
@@ -199,19 +199,19 @@ Running `GET /api/admin/analytics` against the unmodified initial sandbox seed p
 ### 6.4 46-KPI Implementation Status & Missing Calculations Matrix
 | Category | KPI IDs | Count | Current System Reality |
 | :--- | :--- | :---: | :--- |
-| **Implemented in `GET /api/admin/analytics` & Validated** | `KPI-01`, `03`, `04`, `11`–`15`, `18`, `19`, `22`–`25`, `28`–`31`, `33`, `35`–`38`, `42`–`45` | **27** | All 27 Validated KPIs are implemented in `AnalyticsService.getAdminAnalytics`, zero-denominator guarded, and verified by automated suites. |
+| **Implemented in `GET /api/admin/analytics` & Validated** | `KPI-01`, `03`, `04`, `11`–`15`, `18`, `19`, `22`–`25`, `28`–`31`, `33`, `34`, `35`–`38`, `42`–`45` | **28** | All 28 Validated KPIs (`KPI-34` added via `WITHDRAWAL_IDEMPOTENCY_REPLAY` audit telemetry) are implemented in `AnalyticsService.getAdminAnalytics`, zero-denominator guarded, and verified by automated suites. |
 | **Implemented in API — Needs Business Confirmation** | `KPI-02`, `21`, `39` | **3** | Computed in `GET /api/admin/analytics` (`KPI-21` enforces `status === 'COMPLETED'`), keeping existing stakeholder-dependent definitions unchanged pending VELOOP confirmation. |
 | **Schema-Backed / Stubbed — Pending Business Confirmation** | `KPI-05`, `09`, `16`, `17`, `20`, `26`, `32`, `40`, `41` | **9** | Intentionally withheld (`KPI-40` remains `0` placeholder despite persisted `Withdrawal.payoutCurrency`) until VELOOP confirms timezone, denominator, FX rate, SLA target, `subSource`, and settlement consolidation rules. |
-| **Not Testable (Missing Telemetry / External Feeds)** | `KPI-06`, `07`, `08`, `10`, `27`, `34`, `46` | **7** | Blocked on `SessionLogs`, `ActivityLogs`, external `AdRevenue`, and `IdempotencyHits` analytics counters. |
-| **Total Documented KPIs** | **`KPI-01` – `KPI-46`** | **46** | **`27 Validated` (all implemented) + `12 Needs Business Confirmation` + `7 Not Testable`**. |
+| **Not Testable (Missing Telemetry / External Feeds)** | `KPI-06`, `07`, `08`, `10`, `27`, `46` | **6** | Blocked on `SessionLogs`, `ActivityLogs`, and external `AdRevenue` mediation feeds. |
+| **Total Documented KPIs** | **`KPI-01` – `KPI-46`** | **46** | **`28 Validated` (all implemented) + `12 Needs Business Confirmation` + `6 Not Testable`**. |
 
 ### 6.5 Verification Results & Remaining Implementation Limitations
 - **Automated Test Execution Evidence (`MongoMemoryServer` sandbox):**
   - `npm test`: `TOTAL: 23 | PASS: 22 | FAIL: 0 | NOT TESTABLE: 1` (`TC-23`)
   - `npm run test:security`: `TOTAL: 6 | PASS: 6 | FAIL: 0`
   - `npm run test:kpi`: `TOTAL: 6 | PASS: 6 | FAIL: 0`
-  - `npm run test:hardening`: `TOTAL: 6 | PASS: 6 | FAIL: 0`
-  - `npm run build` & `tsc --noEmit`: passed with exit code `0`.
+  - `npm run test:hardening`: `TOTAL: 7 | PASS: 7 | FAIL: 0`
+  - `npm run lint` (`tsc --noEmit`) & `npm run build` (`vite build`): passed with exit code `0`.
 - **Remaining Limitations:**
   1. `KPI-40` (`totalPayoutValueINR`, `totalPayoutValueUSD`) remains `0` pending finance FX/consolidation sign-off.
   2. `CANCELLED` remains grouped inside `withdrawalStats.rejectedCount` (`KPI-38`, `KPI-39`) pending stakeholder sign-off.

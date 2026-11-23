@@ -1,10 +1,10 @@
 # VELoop Rewards – Validation Report of All 46 KPIs
 
-**Inspection Basis:** Audited directly against existing Mongoose schemas (`User`, `Wallet`, `WalletTransaction`, `Withdrawal`, `PayoutOption`, `AuditLog`), API endpoints (`/api/wallet/*`, `/api/admin/analytics`), and current seeded sandbox records.  
+**Inspection Basis:** Audited directly against existing Mongoose schemas (`User`, `Wallet`, `WalletTransaction`, `Withdrawal`, `PayoutOption`, `AuditLog`, `Referral`), API endpoints (`/api/wallet/*`, `/api/referrals/*`, `/api/admin/analytics`), and current seeded sandbox records.  
 **Classification Key:**
 - **Validated**: Formula, source fields, and calculation logic verified cleanly against implemented codebase & tested endpoints.
 - **Needs Business Confirmation**: Calculable or partially backed by schema, but exact business rule (time window, eligibility threshold, currency FX rate, or exclusion criteria) requires explicit confirmation from VELOOP stakeholders.
-- **Not Testable**: Required source fields, external webhooks, or tables (e.g., `Referral` invites, `AdEvents`, `SessionLogs`, `PayoutGatewaySettlements`) do not exist in the current repository.
+- **Not Testable**: Required source fields, external webhooks, or tables (e.g., `AdEvents`, `SessionLogs`, `PayoutGatewaySettlements`) do not exist in the current repository.
 
 ---
 
@@ -66,7 +66,7 @@
 | **KPI-31** | Wallet-to-Ledger Balance Reconciliation | Verification that wallet balance equals sum of completed ledger credits minus debits | `Wallet[c] == SUM(CREDITS[c]) - SUM(DEBITS[c])` | `Wallet.*`, `WalletTransaction.*` | `0` discrepancies |Note: Direct `seedData.ts` initial balances match the 10 seeded ledger rows (`15000+5000+500+250-3000+7250 = 25000 VEs`). Ensure future migrations never seed wallets without ledger rows. | **Validated** |
 | **KPI-32** | Failed / Reversed Transaction Rate (%) | Proportion of non-completed ledger mutations | `(COUNT(status IN ['FAILED','REVERSED']) / Total) * 100` | `WalletTransaction.status` | Percentage | Trackable in schema; verify when `REVERSED` vs separate `REFUND` credit entry is preferred by accounting. | **Needs Business Confirmation** |
 | **KPI-33** | Average Transaction Size (VEs) | Mean VEs per VEs ledger event | `AVG(amount WHERE currency='ves')` | `WalletTransaction.amount` | Decimal (VEs) | Supported by schema. | **Validated** |
-| **KPI-34** | Duplicate Idempotency Prevention Count | Count of blocked double-submissions | `COUNT(IdempotencyHits)` | Missing counter field | Integer | Currently `PayoutService` silently returns existing withdrawal without logging a `DUPLICATE_BLOCKED` metric. | **Not Testable** |
+| **KPI-34** | Duplicate Idempotency Prevention Count | Count of blocked double-submissions | `COUNT(AuditLog WHERE action='WITHDRAWAL_IDEMPOTENCY_REPLAY')` | `AuditLog.action`, `createdAt` | Integer (`>= 0`) | Implemented via `PayoutService.requestWithdrawal` audit logging and exposed as `kpis.duplicateIdempotencyBlockedCount` (verified in `PH-04` and `KPI-TEST-01`/`06`). | **Validated** |
 
 ---
 
@@ -98,12 +98,13 @@
 
 ## Summary Counts Across 46 KPIs
 
-- **Validated:** 27 KPIs (`KPI-01`, `KPI-03`, `KPI-04`, `KPI-11`, `KPI-12`, `KPI-13`, `KPI-14`, `KPI-15`, `KPI-18`, `KPI-19`, `KPI-22`, `KPI-23`, `KPI-24`, `KPI-25`, `KPI-28`, `KPI-29`, `KPI-30`, `KPI-31`, `KPI-33`, `KPI-35`, `KPI-36`, `KPI-37`, `KPI-38`, `KPI-42`, `KPI-43`, `KPI-44`, `KPI-45`)
+- **Validated:** 28 KPIs (`KPI-01`, `KPI-03`, `KPI-04`, `KPI-11`, `KPI-12`, `KPI-13`, `KPI-14`, `KPI-15`, `KPI-18`, `KPI-19`, `KPI-22`, `KPI-23`, `KPI-24`, `KPI-25`, `KPI-28`, `KPI-29`, `KPI-30`, `KPI-31`, `KPI-33`, `KPI-34`, `KPI-35`, `KPI-36`, `KPI-37`, `KPI-38`, `KPI-42`, `KPI-43`, `KPI-44`, `KPI-45`)
 - **Needs Business Confirmation:** 12 KPIs (`KPI-02`, `KPI-05`, `KPI-09`, `KPI-16`, `KPI-17`, `KPI-20`, `KPI-21`, `KPI-26`, `KPI-32`, `KPI-39`, `KPI-40`, `KPI-41`)
-- **Not Testable:** 7 KPIs (`KPI-06`, `KPI-07`, `KPI-08`, `KPI-10`, `KPI-27`, `KPI-34`, `KPI-46`)
-- **Total:** 46 KPIs (`27 + 12 + 7 = 46`)
+- **Not Testable:** 6 KPIs (`KPI-06`, `KPI-07`, `KPI-08`, `KPI-10`, `KPI-27`, `KPI-46`)
+- **Total:** 46 KPIs (`28 + 12 + 6 = 46`)
 
-> **Pending Sign-Off Notice:** Formal stakeholder approval has **not** been obtained. All 12 items marked **Needs Business Confirmation** (and referral reward payout rules under Q6) remain pending explicit business confirmation from VELOOP stakeholders, and the 7 **Not Testable** KPIs remain blocked on missing telemetry/external feeds.
+> **Classification Change Explanation (`27 -> 28 Validated`):** Implementing safe replay telemetry (`AuditLog` action `WITHDRAWAL_IDEMPOTENCY_REPLAY` recorded on sequential and concurrent `idempotencyKey` replays in `PayoutService.requestWithdrawal`, aggregated into `kpis.duplicateIdempotencyBlockedCount` in `GET /api/admin/analytics`) unlocked **KPI-34** cleanly (`PH-04`), reducing **Not Testable** KPIs from `7` to `6`.  
+> **Pending Sign-Off Notice:** Formal stakeholder approval has **not** been obtained. All 12 items marked **Needs Business Confirmation** (and referral reward payout rules under Q6) remain pending explicit business confirmation from VELOOP stakeholders, and the 6 **Not Testable** KPIs remain blocked on missing external/session telemetry feeds.
 
 ---
 
@@ -131,7 +132,7 @@
 
 ---
 
-### Group 1: Implemented & Validated KPIs (`19` Prior + `7` Newly Implemented = `26` in `GET /api/admin/analytics`)
+### Group 1: Implemented & Validated KPIs (`20` Prior + `8` Newly Added Schema/Telemetry KPIs = `28` Validated in `GET /api/admin/analytics`)
 
 1. **KPI-01 — Total Registered Users**
    - **Definition:** Count of all user accounts in the `User` collection.
@@ -378,6 +379,15 @@
     - **Implementation & Testability:** **Implemented & Testable** (`kpis.avgVesTransactionSize`; verified in `KPI-TEST-01`, `KPI-TEST-02`, `KPI-TEST-05`, `KPI-TEST-06`).
     - **Validation & Limitations:** Strictly excludes non-`ves` currencies and non-`COMPLETED` rows.
 
+27. **KPI-34 — Duplicate Idempotency Prevention Count** *(Newly Added Telemetry)*
+    - **Definition:** Number of duplicate withdrawal submissions intercepted and blocked by `idempotencyKey` replay protection.
+    - **Formula:** `COUNT(AuditLog WHERE action === 'WITHDRAWAL_IDEMPOTENCY_REPLAY' AND createdAt IN utcDateWindow)`.
+    - **Source Collection & Fields:** `AuditLog.{action, actorId, targetUserId, referenceId, details, createdAt}`.
+    - **Date Range & Filters:** Filtered by UTC `startDate`–`endDate` on `AuditLog.createdAt` (unfiltered = all time).
+    - **Simulated Demo Sample:** Base seed has `0` replayed submissions $\rightarrow$ **`0`** (increments cleanly when concurrent/sequential replays occur, verified live in `PH-04`).
+    - **Implementation & Testability:** **Implemented & Testable** (`kpis.duplicateIdempotencyBlockedCount`; verified in `PH-04`, `KPI-TEST-01`, `KPI-TEST-06`).
+    - **Validation & Limitations:** Applies to submissions supplying `idempotencyKey`; submissions omitting `idempotencyKey` are throttled by the route IP rate limiter instead.
+
 ---
 
 ### Group 3: Needs Business Confirmation KPIs (12 KPIs — Pending VELOOP Stakeholder Rules)
@@ -497,41 +507,40 @@
 
 ---
 
-### Group 4: Not Testable KPIs (7 KPIs — Blocked by Missing Schemas / Telemetry)
+### Group 4: Not Testable KPIs (6 KPIs — Blocked by Missing Schemas / External Telemetry)
 
 39. **KPI-06 — Daily Active Users (DAU):** Missing `SessionLogs` / `User.lastLoginAt`. Formula: `COUNT(DISTINCT SessionLogs.userId ON date)`. Demo sample: **Not Testable (`N/A`)** (cannot be fabricated from ledger rows alone).
 40. **KPI-07 — Monthly Active Users (MAU):** Missing `SessionLogs`. Formula: `COUNT(DISTINCT SessionLogs.userId IN trailing 30d)`. Demo sample: **Not Testable (`N/A`)**.
 41. **KPI-08 — DAU / MAU Stickiness Ratio:** Derived from `KPI-06 / KPI-07 * 100`. Blocked on `SessionLogs`. Demo sample: **Not Testable (`N/A`)**.
 42. **KPI-10 — User Retention Rate (Day-7 / Day-30):** Denominator `User.createdAt` exists, but numerator `ActivityLogs`/`SessionLogs` is missing. Demo sample: **Not Testable (`N/A`)**.
 43. **KPI-27 — Ad-Watch eCPM / Ad Revenue Yield:** `AD_REWARD` cost (`500 VEs` in `TXN-INIT-003`) exists, but external ad-mediation revenue (`AdRevenue`) is absent. Demo sample: **Not Testable (`N/A`)**.
-44. **KPI-34 — Duplicate Idempotency Prevention Count:** `PayoutService.requestWithdrawal` enforces idempotency atomically via partial unique index & lookup without persisting a `DUPLICATE_BLOCKED` analytics counter. Demo sample: **Not Testable (`N/A`)**.
-45. **KPI-46 — Referred User LTV vs Organic LTV:** `User.referredByUserId` attribution field is implemented, but downstream `AdRevenue` / gross monetization telemetry is missing. Demo sample: **Not Testable (`N/A`)**.
+44. **KPI-46 — Referred User LTV vs Organic LTV:** `User.referredByUserId` attribution field is implemented, but downstream `AdRevenue` / gross monetization telemetry is missing. Demo sample: **Not Testable (`N/A`)**.
 
-*(Note on KPI-45 — Newly Implemented):* **KPI-45 — Referral Invite-to-Signup Conversion Rate (%)** is now implemented via `/server/models/Referral.ts` and `AnalyticsService.getAdminAnalytics()` (`referralPerformance.totalInvites`, `registeredReferrals`, `conversionRatePct`). Base seed contains 1 `INVITED` record (`REF-SEED-001`) $\rightarrow$ `0/1 = 0.0%`; interactive invite + signup conversion is verified in `TC-19` & `PH-03`, while referral VEs payouts stay paused at `0 VEs` (`PENDING_BUSINESS_RULE`).
+*(Note on KPI-45 & KPI-34 — Newly Implemented):* **KPI-45 — Referral Invite-to-Signup Conversion Rate (%)** is implemented via `/server/models/Referral.ts` and `AnalyticsService.getAdminAnalytics()` (`conversionRatePct`, verified in `TC-19` & `PH-03`, automated payout paused at `0 VEs`), and **KPI-34 — Duplicate Idempotency Prevention Count** is implemented via `AuditLog` (`WITHDRAWAL_IDEMPOTENCY_REPLAY`) and exposed as `kpis.duplicateIdempotencyBlockedCount` (verified in `PH-04`).
 
 ---
 
 ## Complete 46-KPI Summary & Missing Calculations Inventory
 
-### Classification Breakdown (`27 + 12 + 7 = 46`)
-- **Validated (`27`):** `KPI-01`, `KPI-03`, `KPI-04`, `KPI-11`, `KPI-12`, `KPI-13`, `KPI-14`, `KPI-15`, `KPI-18`, `KPI-19`, `KPI-22`, `KPI-23`, `KPI-24`, `KPI-25`, `KPI-28`, `KPI-29`, `KPI-30`, `KPI-31`, `KPI-33`, `KPI-35`, `KPI-36`, `KPI-37`, `KPI-38`, `KPI-42`, `KPI-43`, `KPI-44`, `KPI-45`
+### Classification Breakdown (`28 + 12 + 6 = 46`)
+- **Validated (`28`):** `KPI-01`, `KPI-03`, `KPI-04`, `KPI-11`, `KPI-12`, `KPI-13`, `KPI-14`, `KPI-15`, `KPI-18`, `KPI-19`, `KPI-22`, `KPI-23`, `KPI-24`, `KPI-25`, `KPI-28`, `KPI-29`, `KPI-30`, `KPI-31`, `KPI-33`, `KPI-34`, `KPI-35`, `KPI-36`, `KPI-37`, `KPI-38`, `KPI-42`, `KPI-43`, `KPI-44`, `KPI-45`
 - **Needs Business Confirmation (`12`):** `KPI-02`, `KPI-05`, `KPI-09`, `KPI-16`, `KPI-17`, `KPI-20`, `KPI-21`, `KPI-26`, `KPI-32`, `KPI-39`, `KPI-40`, `KPI-41`
-- **Not Testable (`7`):** `KPI-06`, `KPI-07`, `KPI-08`, `KPI-10`, `KPI-27`, `KPI-34`, `KPI-46`
+- **Not Testable (`6`):** `KPI-06`, `KPI-07`, `KPI-08`, `KPI-10`, `KPI-27`, `KPI-46`
 
 ### Implementation Coverage & Verified Test Evidence
-- **Implemented directly in `GET /api/admin/analytics` (`30` of `46` KPIs):**
-  - **All `27` Validated KPIs (`100%` of Validated):** `KPI-01`, `03`, `04`, `11`, `12`, `13`, `14`, `15`, `18`, `19`, `22`, `23`, `24`, `25`, `28`, `29`, `30`, `31`, `33`, `35`, `36`, `37`, `38`, `42`, `43`, `44`, `45`.
+- **Implemented directly in `GET /api/admin/analytics` (`31` of `46` KPIs):**
+  - **All `28` Validated KPIs (`100%` of Validated):** `KPI-01`, `03`, `04`, `11`, `12`, `13`, `14`, `15`, `18`, `19`, `22`, `23`, `24`, `25`, `28`, `29`, `30`, `31`, `33`, `34`, `35`, `36`, `37`, `38`, `42`, `43`, `44`, `45`.
   - **Needs Business Confirmation (`3`):** `KPI-02`, `21`, `39` (preserved without altering stakeholder-dependent definitions; `KPI-21` enforces `status === 'COMPLETED'`).
 - **Remaining Pending-Confirmation Calculations (`9` Schema-Backed / Stubbed KPIs intentionally withheld until VELOOP rules are confirmed):**
   - **Stubbed at `0` (`1` KPI):** `KPI-40` (`totalPayoutValueINR` and `totalPayoutValueUSD` remain `0` pending VELOOP Finance currency consolidation rules; `Withdrawal.payoutCurrency` snapshot is now stored).
   - **Unimplemented Pending Stakeholder Definitions (`8` KPIs):** `KPI-05`, `KPI-09`, `KPI-16`, `KPI-17`, `KPI-20`, `KPI-26`, `KPI-32`, `KPI-41`.
-- **Not Testable (`7` KPIs — Missing Telemetry / External Feeds):** `KPI-06`, `07`, `08`, `10`, `27`, `34`, `46`.
+- **Not Testable (`6` KPIs — Missing Telemetry / External Feeds):** `KPI-06`, `07`, `08`, `10`, `27`, `46`.
 - **Executed Automated Verification Evidence (Sandbox `MongoMemoryServer`):**
   - `npm test` (`tsx test/runTests.ts`): **`TOTAL: 23 | PASS: 22 | FAIL: 0 | NOT TESTABLE: 1`** (`TC-19` now `PASS`; `TC-23` remains `NOT_TESTABLE`).
   - `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`): **`TOTAL: 6 | PASS: 6 | FAIL: 0`**.
   - `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`): **`TOTAL: 6 | PASS: 6 | FAIL: 0`**.
-  - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): **`TOTAL: 6 | PASS: 6 | FAIL: 0`**.
-  - `npm run build` (`vite build`) & `tsc --noEmit`: both completed with exit code `0`.
+  - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): **`TOTAL: 7 | PASS: 7 | FAIL: 0`**.
+  - `npm run lint` (`tsc --noEmit`) & `npm run build` (`vite build`): both completed with exit code `0`.
 - **Remaining Limitations:**
   - `GET /api/admin/analytics` loads collections into Node memory via `.lean()` rather than native MongoDB `$group` aggregation pipelines.
   - `withdrawalStats.rejectedCount` / `rejectedVes` (`KPI-38`, `KPI-39`) continue to group `CANCELLED` alongside `REJECTED` pending stakeholder confirmation.

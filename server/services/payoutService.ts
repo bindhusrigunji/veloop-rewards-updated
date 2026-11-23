@@ -61,6 +61,14 @@ export class PayoutService {
         userId
       });
       if (existing) {
+        await AuditLog.create({
+          actorId: userId,
+          action: 'WITHDRAWAL_IDEMPOTENCY_REPLAY',
+          targetUserId: userId,
+          targetType: 'Withdrawal',
+          referenceId: existing.withdrawalId,
+          metadata: { optionId, concurrentRace: false }
+        });
         return existing;
       }
     }
@@ -126,6 +134,14 @@ export class PayoutService {
           idempotencyKey: normalizedIdempotencyKey
         });
         if (winner) {
+          await AuditLog.create({
+            actorId: userId,
+            action: 'WITHDRAWAL_IDEMPOTENCY_REPLAY',
+            targetUserId: userId,
+            targetType: 'Withdrawal',
+            referenceId: winner.withdrawalId,
+            metadata: { optionId, concurrentRace: true }
+          });
           return winner;
         }
       }
@@ -181,14 +197,23 @@ export class PayoutService {
       throw new Error(`Cannot approve withdrawal with status: ${existing.status}`);
     }
 
-    const payoutExecution = await defaultPaymentProvider.executePayout({
-      withdrawalId: withdrawal.withdrawalId,
-      userId: withdrawal.userId,
-      method: withdrawal.method,
-      payoutCurrency: withdrawal.payoutCurrency || 'USD',
-      payoutAmount: withdrawal.payoutAmount,
-      payoutDetails: withdrawal.payoutDetails
-    });
+    let payoutExecution;
+    try {
+      payoutExecution = await defaultPaymentProvider.executePayout({
+        withdrawalId: withdrawal.withdrawalId,
+        userId: withdrawal.userId,
+        method: withdrawal.method,
+        payoutCurrency: withdrawal.payoutCurrency || 'USD',
+        payoutAmount: withdrawal.payoutAmount,
+        payoutDetails: withdrawal.payoutDetails
+      });
+    } catch (execErr) {
+      await Withdrawal.findOneAndUpdate(
+        { withdrawalId, status: 'APPROVED' },
+        { $set: { status: 'PENDING' }, $unset: { processedAt: '', reviewNote: '' } }
+      );
+      throw execErr;
+    }
 
     withdrawal.providerReferenceId = payoutExecution.providerReferenceId;
     await withdrawal.save();

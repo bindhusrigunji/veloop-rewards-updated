@@ -28,7 +28,13 @@ export function rateLimiter(options: {
   const { windowMs, maxRequests, message = 'Too many requests, please slow down' } = options;
 
   return (req: Request, res: Response, next: NextFunction): void => {
-    const clientIp = (req.ip || req.headers['x-forwarded-for'] || 'unknown') as string;
+    const rawForwarded = req.headers['x-forwarded-for'];
+    const forwardedIp = Array.isArray(rawForwarded)
+      ? rawForwarded[0]
+      : typeof rawForwarded === 'string'
+      ? rawForwarded.split(',')[0].trim()
+      : '';
+    const clientIp = (req.ip || forwardedIp || 'unknown').trim();
     const key = `${namespace}:${clientIp}`;
     const now = Date.now();
 

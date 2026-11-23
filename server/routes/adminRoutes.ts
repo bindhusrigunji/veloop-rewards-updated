@@ -8,6 +8,8 @@ import { AuditLog } from '../models/AuditLog.js';
 import { PayoutOption } from '../models/PayoutOption.js';
 import { WalletService } from '../services/walletService.js';
 import { PayoutService } from '../services/payoutService.js';
+import { CurrencyType } from '../models/Wallet.js';
+import { hasUnsafeMongoKeys, isPlainObject, parseOptionalStringParam } from '../utils/validation.js';
 
 const router = Router();
 
@@ -47,7 +49,12 @@ router.get('/users', async (_req: AuthRequest, res: Response): Promise<void> => 
 
 router.get('/withdrawals', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const status = req.query.status as string;
+    const statusCheck = parseOptionalStringParam(req.query.status, 32);
+    if (!statusCheck.valid) {
+      res.status(400).json({ success: false, message: 'Invalid status filter parameter' });
+      return;
+    }
+    const status = statusCheck.value;
     const query: Record<string, any> = {};
     if (status && status !== 'ALL') {
       query.status = status.toUpperCase();
@@ -73,10 +80,16 @@ router.get('/withdrawals', async (req: AuthRequest, res: Response): Promise<void
 router.patch('/withdrawals/:id/approve', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const withdrawalId = req.params.id;
-    const { reviewNote } = req.body;
+    const body = isPlainObject(req.body) ? req.body : {};
+    const { reviewNote } = body;
     const adminId = req.user!.userId;
 
-    const withdrawal = await PayoutService.approveWithdrawal(withdrawalId, adminId, reviewNote);
+    if (reviewNote !== undefined && (typeof reviewNote !== 'string' || reviewNote.length > 500)) {
+      res.status(400).json({ success: false, message: 'reviewNote must be a string up to 500 characters' });
+      return;
+    }
+
+    const withdrawal = await PayoutService.approveWithdrawal(withdrawalId, adminId, reviewNote?.trim());
 
     res.json({
       success: true,
@@ -91,15 +104,16 @@ router.patch('/withdrawals/:id/approve', async (req: AuthRequest, res: Response)
 router.patch('/withdrawals/:id/reject', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const withdrawalId = req.params.id;
-    const { rejectionReason } = req.body;
+    const body = isPlainObject(req.body) ? req.body : {};
+    const { rejectionReason } = body;
     const adminId = req.user!.userId;
 
-    if (!rejectionReason || rejectionReason.trim().length === 0) {
-      res.status(400).json({ success: false, message: 'A rejection reason is required for audit compliance' });
+    if (typeof rejectionReason !== 'string' || rejectionReason.trim().length === 0 || rejectionReason.length > 500) {
+      res.status(400).json({ success: false, message: 'A rejection reason (1-500 characters) is required for audit compliance' });
       return;
     }
 
-    const withdrawal = await PayoutService.rejectWithdrawal(withdrawalId, adminId, rejectionReason);
+    const withdrawal = await PayoutService.rejectWithdrawal(withdrawalId, adminId, rejectionReason.trim());
 
     res.json({
       success: true,
@@ -113,10 +127,18 @@ router.patch('/withdrawals/:id/reject', async (req: AuthRequest, res: Response):
 
 router.post('/wallet/credit', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { targetUserId, currency, amount, reason } = req.body;
+    const body = isPlainObject(req.body) ? req.body : {};
+    const { targetUserId, currency, amount, reason } = body;
 
-    if (!targetUserId || !currency || !amount) {
-      res.status(400).json({ success: false, message: 'targetUserId, currency, and amount are required' });
+    if (
+      typeof targetUserId !== 'string' ||
+      !targetUserId.trim() ||
+      typeof currency !== 'string' ||
+      !currency.trim() ||
+      amount === undefined ||
+      (reason !== undefined && (typeof reason !== 'string' || reason.length > 300))
+    ) {
+      res.status(400).json({ success: false, message: 'Valid targetUserId, currency, and amount strings are required' });
       return;
     }
 
@@ -126,31 +148,35 @@ router.post('/wallet/credit', async (req: AuthRequest, res: Response): Promise<v
       return;
     }
 
-    const user = await User.findOne({ userId: targetUserId });
+    const cleanUserId = targetUserId.trim();
+    const cleanCurrency = currency.trim().toLowerCase() as CurrencyType;
+    const cleanReason = reason?.trim();
+
+    const user = await User.findOne({ userId: cleanUserId });
     if (!user) {
       res.status(404).json({ success: false, message: 'Target user does not exist' });
       return;
     }
 
     const result = await WalletService.creditWallet({
-      userId: targetUserId,
-      currency,
+      userId: cleanUserId,
+      currency: cleanCurrency,
       amount: numAmount,
       source: 'ADMIN_CREDIT',
-      description: reason || `Admin credit granted by ${req.user!.name} (${req.user!.email})`
+      description: cleanReason || `Admin credit granted by ${req.user!.name} (${req.user!.email})`
     });
 
     await AuditLog.create({
       actorId: req.user!.userId,
       action: 'ADMIN_WALLET_CREDIT',
-      targetUserId,
+      targetUserId: cleanUserId,
       targetType: 'Wallet',
-      metadata: { currency, amount: numAmount, reason }
+      metadata: { currency: cleanCurrency, amount: numAmount, reason: cleanReason || null }
     });
 
     res.json({
       success: true,
-      message: `Successfully credited ${numAmount} ${currency.toUpperCase()} to ${user.name}`,
+      message: `Successfully credited ${numAmount} ${cleanCurrency.toUpperCase()} to ${user.name}`,
       wallet: result.wallet,
       transaction: result.transaction
     });
@@ -161,10 +187,18 @@ router.post('/wallet/credit', async (req: AuthRequest, res: Response): Promise<v
 
 router.post('/wallet/debit', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { targetUserId, currency, amount, reason } = req.body;
+    const body = isPlainObject(req.body) ? req.body : {};
+    const { targetUserId, currency, amount, reason } = body;
 
-    if (!targetUserId || !currency || !amount) {
-      res.status(400).json({ success: false, message: 'targetUserId, currency, and amount are required' });
+    if (
+      typeof targetUserId !== 'string' ||
+      !targetUserId.trim() ||
+      typeof currency !== 'string' ||
+      !currency.trim() ||
+      amount === undefined ||
+      (reason !== undefined && (typeof reason !== 'string' || reason.length > 300))
+    ) {
+      res.status(400).json({ success: false, message: 'Valid targetUserId, currency, and amount strings are required' });
       return;
     }
 
@@ -174,31 +208,35 @@ router.post('/wallet/debit', async (req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    const user = await User.findOne({ userId: targetUserId });
+    const cleanUserId = targetUserId.trim();
+    const cleanCurrency = currency.trim().toLowerCase() as CurrencyType;
+    const cleanReason = reason?.trim();
+
+    const user = await User.findOne({ userId: cleanUserId });
     if (!user) {
       res.status(404).json({ success: false, message: 'Target user does not exist' });
       return;
     }
 
     const result = await WalletService.debitWallet({
-      userId: targetUserId,
-      currency,
+      userId: cleanUserId,
+      currency: cleanCurrency,
       amount: numAmount,
       source: 'ADMIN_DEBIT',
-      description: reason || `Admin debit processed by ${req.user!.name} (${req.user!.email})`
+      description: cleanReason || `Admin debit processed by ${req.user!.name} (${req.user!.email})`
     });
 
     await AuditLog.create({
       actorId: req.user!.userId,
       action: 'ADMIN_WALLET_DEBIT',
-      targetUserId,
+      targetUserId: cleanUserId,
       targetType: 'Wallet',
-      metadata: { currency, amount: numAmount, reason }
+      metadata: { currency: cleanCurrency, amount: numAmount, reason: cleanReason || null }
     });
 
     res.json({
       success: true,
-      message: `Successfully debited ${numAmount} ${currency.toUpperCase()} from ${user.name}`,
+      message: `Successfully debited ${numAmount} ${cleanCurrency.toUpperCase()} from ${user.name}`,
       wallet: result.wallet,
       transaction: result.transaction
     });
@@ -220,10 +258,28 @@ router.get('/audit-logs', async (req: AuthRequest, res: Response): Promise<void>
 
 router.post('/payout-options', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { name, type, currency, payoutValue, requiredAmount, active, metadata } = req.body;
+    const body = isPlainObject(req.body) ? req.body : {};
+    const { name, type, currency, payoutValue, requiredAmount, active, metadata } = body;
 
-    if (!name || !type || !payoutValue || !requiredAmount) {
+    if (
+      typeof name !== 'string' ||
+      !name.trim() ||
+      typeof type !== 'string' ||
+      !type.trim() ||
+      !payoutValue ||
+      !requiredAmount
+    ) {
       res.status(400).json({ success: false, message: 'Missing required payout option parameters' });
+      return;
+    }
+
+    if (currency !== undefined && (typeof currency !== 'string' || !['INR', 'USD', 'EUR'].includes(currency.toUpperCase()))) {
+      res.status(400).json({ success: false, message: 'Currency must be one of INR, USD, or EUR' });
+      return;
+    }
+
+    if (metadata !== undefined && (!isPlainObject(metadata) || hasUnsafeMongoKeys(metadata))) {
+      res.status(400).json({ success: false, message: 'Invalid payout metadata object' });
       return;
     }
 
@@ -234,14 +290,17 @@ router.post('/payout-options', async (req: AuthRequest, res: Response): Promise<
       return;
     }
 
-    const optionId = `OPT-${type.toUpperCase().replace(/\s+/g, '-')}-${numPayout}-${randomUUID().slice(0, 4)}`;
+    const cleanName = name.trim();
+    const cleanType = type.trim();
+    const cleanCurrency = typeof currency === 'string' ? currency.toUpperCase() : 'USD';
+    const optionId = `OPT-${cleanType.toUpperCase().replace(/\s+/g, '-')}-${numPayout}-${randomUUID().slice(0, 4)}`;
 
     const newOption = await PayoutOption.create({
       optionId,
-      methodId: `METHOD-${type.toUpperCase().replace(/\s+/g, '-')}`,
-      name,
-      type,
-      currency: currency || 'USD',
+      methodId: `METHOD-${cleanType.toUpperCase().replace(/\s+/g, '-')}`,
+      name: cleanName,
+      type: cleanType,
+      currency: cleanCurrency,
       payoutValue: numPayout,
       requiredAmount: numRequired,
       active: active !== undefined ? Boolean(active) : true,
@@ -253,7 +312,7 @@ router.post('/payout-options', async (req: AuthRequest, res: Response): Promise<
       action: 'PAYOUT_OPTION_CREATED',
       targetType: 'PayoutOption',
       referenceId: optionId,
-      metadata: { name, type, requiredAmount: numRequired }
+      metadata: { name: cleanName, type: cleanType, requiredAmount: numRequired }
     });
 
     res.status(201).json({ success: true, option: newOption });
@@ -265,13 +324,13 @@ router.post('/payout-options', async (req: AuthRequest, res: Response): Promise<
 router.patch('/payout-options/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const optionId = req.params.id;
-    const body = req.body || {};
+    const body = isPlainObject(req.body) ? req.body : {};
 
-    // Strict allowlist prevents mass-assignment of internal keys (_id, optionId, __v)
+    // Strict allowlist prevents mass-assignment of internal keys (_id, optionId, __v) and Mongo operators
     const allowedUpdates: Record<string, any> = {};
     if (typeof body.name === 'string' && body.name.trim()) allowedUpdates.name = body.name.trim();
     if (typeof body.type === 'string' && body.type.trim()) allowedUpdates.type = body.type.trim();
-    if (typeof body.currency === 'string' && ['INR', 'USD'].includes(body.currency.toUpperCase())) {
+    if (typeof body.currency === 'string' && ['INR', 'USD', 'EUR'].includes(body.currency.toUpperCase())) {
       allowedUpdates.currency = body.currency.toUpperCase();
     }
     if (body.payoutValue !== undefined) {
@@ -291,10 +350,18 @@ router.patch('/payout-options/:id', async (req: AuthRequest, res: Response): Pro
       allowedUpdates.requiredAmount = ra;
     }
     if (typeof body.active === 'boolean') allowedUpdates.active = body.active;
-    if (body.eligibility && typeof body.eligibility === 'object' && !Array.isArray(body.eligibility)) {
+    if (body.eligibility !== undefined) {
+      if (!isPlainObject(body.eligibility) || hasUnsafeMongoKeys(body.eligibility)) {
+        res.status(400).json({ success: false, message: 'Invalid eligibility object' });
+        return;
+      }
       allowedUpdates.eligibility = body.eligibility;
     }
-    if (body.metadata && typeof body.metadata === 'object' && !Array.isArray(body.metadata)) {
+    if (body.metadata !== undefined) {
+      if (!isPlainObject(body.metadata) || hasUnsafeMongoKeys(body.metadata)) {
+        res.status(400).json({ success: false, message: 'Invalid metadata object' });
+        return;
+      }
       allowedUpdates.metadata = body.metadata;
     }
 
@@ -340,13 +407,30 @@ router.get('/referrals', async (_req: AuthRequest, res: Response): Promise<void>
 
 router.get('/analytics', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
+    const startCheck = parseOptionalStringParam(req.query.startDate, 64);
+    const endCheck = parseOptionalStringParam(req.query.endDate, 64);
+    const currencyCheck = parseOptionalStringParam(req.query.currency, 32);
+    const sourceCheck = parseOptionalStringParam(req.query.source, 64);
+    const searchCheck = parseOptionalStringParam(req.query.search, 120);
+
+    if (
+      !startCheck.valid ||
+      !endCheck.valid ||
+      !currencyCheck.valid ||
+      !sourceCheck.valid ||
+      !searchCheck.valid
+    ) {
+      res.status(400).json({ success: false, message: 'Invalid analytics query parameter format' });
+      return;
+    }
+
     const { AnalyticsService } = await import('../services/analyticsService.js');
     const analytics = await AnalyticsService.getAdminAnalytics({
-      startDate: req.query.startDate as string | undefined,
-      endDate: req.query.endDate as string | undefined,
-      currency: (req.query.currency as string) || 'ALL',
-      source: (req.query.source as string) || 'ALL',
-      search: (req.query.search as string) || undefined
+      startDate: startCheck.value,
+      endDate: endCheck.value,
+      currency: currencyCheck.value || 'ALL',
+      source: sourceCheck.value || 'ALL',
+      search: searchCheck.value || undefined
     });
     res.json(analytics);
   } catch (err: any) {

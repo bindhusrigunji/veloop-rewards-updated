@@ -17,13 +17,13 @@ A full-stack MERN (MongoDB, Express.js, React 19, Node.js + TypeScript) fintech 
     - `WalletService`: atomic `$inc` mutations, `$gte` debit guards, strict currency allowlist, finite positive amount checks, double-entry `balanceBefore`/`balanceAfter` ledger snapshots.
     - `PayoutService` + `SandboxPaymentProvider` (`/server/services/paymentProvider.ts`): idempotent withdrawal reservation, beneficiary format validation, atomic conditional state transitions (`WS-01`–`WS-06`), simulated sandbox settlement references (`SBX-*`), and automated full-refund reversals.
     - `ReferralService`: unique referral code generation, invite tracking, pre-validated signup attribution, strict self-referral & duplicate-attribution blocking, and zero auto-credited VEs payouts until VELOOP approves reward rules (`rewardRuleStatus: 'PENDING_BUSINESS_RULE'`).
-    - `AnalyticsService`: UTC-normalized date filtering, `COMPLETED`-status gating, `ves` vs all-currency count separation, 27 validated schema-backed KPIs (including `KPI-18, 19, 25, 28, 30, 31, 33, 45`), and conflict hygiene scanning.
-  - **Middleware (`/server/middleware`)**: JWT bearer verification (`authenticateToken`, enforcing `JWT_SECRET` in `NODE_ENV=production`), RBAC (`requireAdmin`), route-namespaced IP rate limiting (`rateLimiter`), HTTP security headers (`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, disabled `X-Powered-By`), and bounded request payloads (`100kb`).
+    - `AnalyticsService`: UTC-normalized date filtering, `COMPLETED`-status gating, `ves` vs all-currency count separation, 28 validated schema-backed KPIs (including `KPI-18, 19, 25, 28, 30, 31, 33, 34, 45`), and conflict hygiene scanning.
+  - **Middleware (`/server/middleware`)**: JWT bearer verification (`authenticateToken`, enforcing `JWT_SECRET` in `NODE_ENV=production` with ephemeral `randomBytes(32)` fallback in dev/test), RBAC (`requireAdmin`), origin-checked CORS (`CORS_ORIGIN` / `APP_URL`), proxy-aware IP rate limiting (`rateLimiter`), HTTP security headers (`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, disabled `X-Powered-By`), strict string/object input validation blocking `$`-prefixed operators, and bounded request payloads (`100kb`).
 - **Automated Testing (`/test`)**:
   - `npm test` (`tsx test/runTests.ts`): 23-case core suite (`TC-01`–`TC-23`)
   - `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`): 6-case withdrawal concurrency & state-transition suite (`WS-01`–`WS-06`)
   - `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`): 6-case KPI accuracy & UTC boundary suite (`KPI-TEST-01`–`KPI-TEST-06`)
-  - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): 6-case referral, payout sandbox provider, DB health & security hardening suite (`PH-01`–`PH-06`)
+  - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): 7-case referral, payout sandbox provider, DB health & security hardening suite (`PH-01`–`PH-07`)
 
 ### Database & Embedded Storage Behavior (MongoDB, Mongoose & `MongoMemoryServer`)
 
@@ -89,6 +89,17 @@ See [`Database_design.md`](./Database_design.md) and [`Wallet_Withdrawal_Securit
 - **Demo User**: `demo@veloop.test` / `Password123!` (Referral Code: `VEL-DEMO01`)
 - **Demo Admin**: `admin@veloop.test` / `AdminSecure123!`
 
+### Production Persistence & Render Deployment (MongoDB Atlas)
+To switch a deployed Render service from embedded non-persistent `MongoMemoryServer` to persistent MongoDB Atlas storage:
+1. Create a MongoDB Atlas cluster (M0+ for staging or M10+ with backups/VPC peering for production) and create a dedicated database user with read/write privileges on `veloop_rewards`.
+2. In **MongoDB Atlas -> Network Access**, allowlist Render's outbound static IPs (or establish Private Link / VPC peering).
+3. In **Render -> Service -> Environment**, configure:
+   - `NODE_ENV=production`
+   - `MONGODB_URI=mongodb+srv://<db_user>:<db_password>@<cluster-host>/veloop_rewards?retryWrites=true&w=majority`
+   - `JWT_SECRET=<cryptographically-random-string-at-least-32-chars>`
+   - `APP_URL=https://veloop-rewards-fpii.onrender.com` (plus `CORS_ORIGIN` if an external frontend domain is used)
+4. Redeploy and verify `GET /api/health` returns `database.mode: "atlas"`, `database.persistent: true`, and `database.pingOk: true`.
+
 ---
 
 ## 4. Deliverables Index
@@ -100,6 +111,6 @@ See [`Database_design.md`](./Database_design.md) and [`Wallet_Withdrawal_Securit
 | `TEST_EVIDENCE_REPORT.md` | Genuine automated test execution evidence, PASS/FAIL/NOT_TESTABLE counts, and build/lint results |
 | `Database_design.md` | MongoDB schemas, indexes, currency isolation rules, and Conflicting User Records strategy |
 | `ER_Relationship_Validation.md` | Entity-Relationship audit (`7` collections), PK/FK checks, and remaining roadmap items |
-| `KPI_Validation_Report.md` | Validation audit of all 46 KPIs (`27 Validated`, `12 Needs Business Confirmation`, `7 Not Testable`) |
+| `KPI_Validation_Report.md` | Validation audit of all 46 KPIs (`28 Validated`, `12 Needs Business Confirmation`, `6 Not Testable`) |
 | `Analytics_Specification.md` | Wallet, Rewards, Withdrawal, and Referral analytics separating simulated vs missing production data |
 | `Production_Integration_Roadmap.md` | Phased roadmap from current sandbox to live VELOOP production integration |

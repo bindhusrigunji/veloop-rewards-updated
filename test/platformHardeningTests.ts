@@ -246,7 +246,16 @@ async function runPlatformHardeningSuite() {
         assert(approved.status === 'APPROVED', 'Withdrawal must be approved');
         assert(Boolean(approved.providerReferenceId?.startsWith('SBX-')), `Expected SBX-* providerReferenceId, got ${approved.providerReferenceId}`);
 
-        return `payoutCurrency=INR; parallel idempotency debited once (6000 VEs left); ref=${approved.providerReferenceId}`;
+        const anRes = await fetch(`${baseUrl}/admin/analytics`, {
+          headers: { Authorization: `Bearer ${adminToken}` }
+        });
+        const anData: any = await anRes.json();
+        assert(
+          anRes.status === 200 && anData.kpis.duplicateIdempotencyBlockedCount >= 1,
+          `Expected duplicateIdempotencyBlockedCount >= 1 (KPI-34), got ${anData.kpis?.duplicateIdempotencyBlockedCount}`
+        );
+
+        return `payoutCurrency=INR; parallel idempotency debited once (6000 VEs left); KPI-34 blocks=${anData.kpis.duplicateIdempotencyBlockedCount}; ref=${approved.providerReferenceId}`;
       }
     );
 
@@ -343,6 +352,80 @@ async function runPlatformHardeningSuite() {
         );
 
         return `Health 200 (pingOk=true, latencyMs=${healthData.database.latencyMs}, persistent=false); URI password masked`;
+      }
+    );
+
+    // PH-07: NoSQL operator injection prevention, error handling & non-wildcard CORS policy
+    await runCase(
+      'PH-07',
+      'Block NoSQL operator objects across auth/query/admin routes, handle missing resources, and enforce non-wildcard CORS',
+      async () => {
+        // 1) Object operator injection on login
+        const loginInjRes = await fetch(`${baseUrl}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: { $gt: '' }, password: { $ne: '' } })
+        });
+        assert(loginInjRes.status === 400, `Login object injection must return 400, got ${loginInjRes.status}`);
+
+        // 2) Query operator injection on wallet transactions and admin analytics
+        const walletInjRes = await fetch(`${baseUrl}/wallet/transactions?source[$ne]=BONUS`, {
+          headers: { Authorization: `Bearer ${userToken}` }
+        });
+        assert(walletInjRes.status === 400, `Wallet query operator injection must return 400, got ${walletInjRes.status}`);
+
+        const anInjRes = await fetch(`${baseUrl}/admin/analytics?source[$gt]=`, {
+          headers: { Authorization: `Bearer ${adminToken}` }
+        });
+        assert(anInjRes.status === 400, `Analytics query operator injection must return 400, got ${anInjRes.status}`);
+
+        // 3) Object rejectionReason & unsafe $ metadata keys
+        const rejectInjRes = await fetch(`${baseUrl}/admin/withdrawals/WTH-DOES-NOT-EXIST/reject`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ rejectionReason: { $gt: '' } })
+        });
+        assert(rejectInjRes.status === 400, `Non-string rejectionReason must return 400, got ${rejectInjRes.status}`);
+
+        const optInjRes = await fetch(`${baseUrl}/admin/payout-options`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({
+            name: 'Unsafe Option',
+            type: 'UPI',
+            currency: 'INR',
+            payoutValue: 100,
+            requiredAmount: 1000,
+            metadata: { $where: '1==1' }
+          })
+        });
+        assert(optInjRes.status === 400, `Metadata with $ operator must return 400, got ${optInjRes.status}`);
+
+        // 4) Non-wildcard CORS check for untrusted external origin vs dev localhost
+        const untrustedCorsRes = await fetch(`${baseUrl}/health`, {
+          headers: { Origin: 'https://untrusted.example.com' }
+        });
+        const untrustedAcao = untrustedCorsRes.headers.get('access-control-allow-origin');
+        assert(
+          untrustedAcao === null,
+          `Untrusted cross-origin must not receive Access-Control-Allow-Origin, got ${untrustedAcao}`
+        );
+
+        const localCorsRes = await fetch(`${baseUrl}/health`, {
+          headers: { Origin: 'http://127.0.0.1:3000' }
+        });
+        assert(
+          localCorsRes.headers.get('access-control-allow-origin') === 'http://127.0.0.1:3000',
+          'Dev localhost origin must be echoed cleanly without *'
+        );
+
+        // 5) Missing withdrawal 404 handling
+        const missingWdlRes = await fetch(`${baseUrl}/withdrawals/WTH-NONEXISTENT-999`, {
+          headers: { Authorization: `Bearer ${userToken}` }
+        });
+        assert(missingWdlRes.status === 404, `Missing withdrawal lookup must return 404, got ${missingWdlRes.status}`);
+
+        return 'NoSQL operator injection blocked (400 across login/query/reject/metadata); non-wildcard CORS verified; 404 verified';
       }
     );
   } finally {

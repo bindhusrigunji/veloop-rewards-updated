@@ -16,7 +16,13 @@ router.post(
   rateLimiter({ windowMs: 60000, maxRequests: 40, namespace: 'auth-register' }),
   async (req, res): Promise<void> => {
     try {
-      const { name, email, password, referralCode } = req.body;
+      const { name, email, password, referralCode } =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+
+      if (referralCode !== undefined && typeof referralCode !== 'string') {
+        res.status(400).json({ success: false, message: 'Referral code must be a valid string' });
+        return;
+      }
 
       if (!name || typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 80) {
         res.status(400).json({ success: false, message: 'Valid name is required (2-80 characters)' });
@@ -137,21 +143,29 @@ router.post(
   rateLimiter({ windowMs: 60000, maxRequests: 60, namespace: 'auth-login' }),
   async (req, res): Promise<void> => {
     try {
-      const { email, password } = req.body;
+      const { email, password } =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
 
-      if (!email || !password) {
-        res.status(400).json({ success: false, message: 'Email and password are required' });
+      if (
+        !email ||
+        !password ||
+        typeof email !== 'string' ||
+        typeof password !== 'string' ||
+        email.trim().length > 160 ||
+        password.length > 128
+      ) {
+        res.status(400).json({ success: false, message: 'Valid email and password strings are required' });
         return;
       }
 
-      const normalizedEmail = String(email).trim().toLowerCase();
+      const normalizedEmail = email.trim().toLowerCase();
       const user = await User.findOne({ email: normalizedEmail });
       if (!user) {
         res.status(401).json({ success: false, message: 'Invalid email or password' });
         return;
       }
 
-      const isMatch = await bcrypt.compare(String(password), user.passwordHash);
+      const isMatch = await bcrypt.compare(password, user.passwordHash);
       if (!isMatch) {
         res.status(401).json({ success: false, message: 'Invalid email or password' });
         return;

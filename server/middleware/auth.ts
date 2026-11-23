@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { User, IUser } from '../models/User.js';
@@ -10,7 +11,9 @@ if (
   throw new Error('FATAL: JWT_SECRET environment variable (>= 32 characters) must be set in production.');
 }
 
-export const JWT_SECRET = envSecret || 'veloop-dev-sandbox-secret-key-do-not-use-in-production';
+// Ephemeral CSPRNG secret for local development / isolated test suites when JWT_SECRET is unset
+export const JWT_SECRET =
+  envSecret && envSecret.length >= 16 ? envSecret : randomBytes(32).toString('hex');
 
 export interface AuthRequest extends Request {
   user?: IUser;

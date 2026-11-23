@@ -4,6 +4,7 @@ import { WalletTransaction } from '../models/WalletTransaction.js';
 import { Withdrawal } from '../models/Withdrawal.js';
 import { PayoutOption } from '../models/PayoutOption.js';
 import { Referral } from '../models/Referral.js';
+import { AuditLog } from '../models/AuditLog.js';
 import { getDBStatus } from '../db.js';
 
 const ALL_CURRENCIES: CurrencyType[] = ['ves', 'sves', 'gems', 'tokens', 'spins'];
@@ -35,14 +36,17 @@ export class AnalyticsService {
   static async getAdminAnalytics(filters: AnalyticsFilterParams = {}) {
     const dbStatus = getDBStatus();
 
-    const startDateStr = filters.startDate;
-    const endDateStr = filters.endDate;
-    const currencyFilter = (filters.currency || 'ALL').trim();
-    const sourceFilter = (filters.source || 'ALL').trim();
-    const search = (filters.search || '').trim().toLowerCase();
+    const startDateStr = typeof filters.startDate === 'string' ? filters.startDate : undefined;
+    const endDateStr = typeof filters.endDate === 'string' ? filters.endDate : undefined;
+    const currencyFilter = (typeof filters.currency === 'string' ? filters.currency : 'ALL').trim();
+    const sourceFilter = (typeof filters.source === 'string' ? filters.source : 'ALL').trim();
+    const search = (typeof filters.search === 'string' ? filters.search : '').trim().toLowerCase();
 
     const txQuery: Record<string, any> = {};
     const withdrawalQuery: Record<string, any> = {};
+    const idempotencyAuditQuery: Record<string, any> = {
+      action: 'WITHDRAWAL_IDEMPOTENCY_REPLAY'
+    };
 
     let startDateUtc: string | null = null;
     let endDateUtc: string | null = null;
@@ -66,6 +70,7 @@ export class AnalyticsService {
       if (Object.keys(dateRange).length > 0) {
         txQuery.createdAt = dateRange;
         withdrawalQuery.requestedAt = dateRange;
+        idempotencyAuditQuery.createdAt = dateRange;
       }
     }
 
@@ -94,7 +99,8 @@ export class AnalyticsService {
       withdrawals,
       activePayoutOptions,
       allCompletedTransactions,
-      referrals
+      referrals,
+      duplicateIdempotencyBlockedCount
     ] = await Promise.all([
       User.find({}).lean(),
       Wallet.find({}).lean(),
@@ -102,7 +108,8 @@ export class AnalyticsService {
       Withdrawal.find(withdrawalQuery).sort({ requestedAt: -1 }).lean(),
       PayoutOption.find({ active: true }).lean(),
       WalletTransaction.find({ status: 'COMPLETED' }).lean(),
-      Referral.find({}).lean()
+      Referral.find({}).lean(),
+      AuditLog.countDocuments(idempotencyAuditQuery)
     ]);
 
     const userMap = new Map(users.map((u) => [u.userId, u]));
@@ -460,7 +467,8 @@ export class AnalyticsService {
         walletReconciliationDiscrepanciesCount,
         walletReconciliationCheckedWallets,
         walletReconciliationMatched,
-        avgVesTransactionSize
+        avgVesTransactionSize,
+        duplicateIdempotencyBlockedCount
       },
       withdrawalStats,
       referralPerformance,

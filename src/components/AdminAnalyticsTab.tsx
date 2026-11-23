@@ -135,6 +135,7 @@ export const AdminAnalyticsTab: React.FC = () => {
         ['Ledger Arithmetic Integrity Rate', kpis.ledgerArithmeticIntegrityPct, '%', dataOrigin.classification],
         ['Wallet-to-Ledger Reconciliation Discrepancies', kpis.walletReconciliationDiscrepanciesCount, 'discrepancies', dataOrigin.classification],
         ['Average VEs Transaction Size', kpis.avgVesTransactionSize, 'VEs', dataOrigin.classification],
+        ['Duplicate Idempotency Blocks (KPI-34)', kpis.duplicateIdempotencyBlockedCount ?? 0, 'blocked replays', dataOrigin.classification],
         ['Referral Credits Count', referralPerformance.totalReferralTransactions, 'transactions', dataOrigin.classification],
         ['Referral VEs Awarded', referralPerformance.totalReferralVesAwarded, 'VEs', dataOrigin.classification],
         ['Referral Invites Tracked (KPI-45)', referralPerformance.totalInvites ?? 0, 'invites', dataOrigin.classification],
@@ -443,7 +444,7 @@ export const AdminAnalyticsTab: React.FC = () => {
                 Schema-Backed Economy, Eligibility & Ledger Integrity KPIs
               </h3>
               <span className="text-[11px] text-slate-500">
-                VEs Completed Txns: <strong>{analytics.kpis.vesTransactionsCount ?? analytics.kpis.totalCreditsCount + analytics.kpis.totalDebitsCount}</strong> · All-Currency Rows: <strong>{analytics.kpis.allCurrencyTransactionsCount ?? analytics.kpis.totalCreditsCount + analytics.kpis.totalDebitsCount}</strong>
+                VEs Completed Txns: <strong>{analytics.kpis.vesTransactionsCount ?? analytics.kpis.totalCreditsCount + analytics.kpis.totalDebitsCount}</strong> · All-Currency Rows: <strong>{analytics.kpis.allCurrencyTransactionsCount ?? analytics.kpis.totalCreditsCount + analytics.kpis.totalDebitsCount}</strong> · Idempotency Blocks (KPI-34): <strong>{analytics.kpis.duplicateIdempotencyBlockedCount ?? 0}</strong>
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 text-xs">

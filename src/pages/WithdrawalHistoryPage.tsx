@@ -159,7 +159,7 @@ export const WithdrawalHistoryPage: React.FC<WithdrawalHistoryPageProps> = ({ on
       ) : (
         <div className="space-y-3">
           {withdrawals.map((w) => {
-            const currencySymbol = getPayoutCurrencySymbol(w.method, w.currency, w.optionId);
+            const currencySymbol = getPayoutCurrencySymbol(w.method, w.payoutCurrency || w.currency, w.optionId);
             const recipientLabel = formatPayoutDetails(w.payoutDetails);
             const requestedDate = w.requestedAt ? new Date(w.requestedAt) : null;
 
@@ -206,10 +206,19 @@ export const WithdrawalHistoryPage: React.FC<WithdrawalHistoryPageProps> = ({ on
                     </div>
                   )}
 
-                  {/* Approval Review Note */}
-                  {w.status === 'APPROVED' && w.reviewNote && (
-                    <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
-                      <strong className="font-bold">Admin Note:</strong> {w.reviewNote}
+                  {/* Approval Review Note & Sandbox Settlement Reference */}
+                  {w.status === 'APPROVED' && (w.reviewNote || w.providerReferenceId) && (
+                    <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1">
+                      {w.reviewNote && (
+                        <div>
+                          <strong className="font-bold">Admin Note:</strong> {w.reviewNote}
+                        </div>
+                      )}
+                      {w.providerReferenceId && (
+                        <div className="text-[11px] font-mono text-emerald-800">
+                          <strong>Sandbox Settlement Ref:</strong> {w.providerReferenceId} ({w.providerMode || 'SANDBOX_SIMULATED'})
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -260,10 +269,18 @@ export const WithdrawalHistoryPage: React.FC<WithdrawalHistoryPageProps> = ({ on
               <div className="flex justify-between">
                 <span className="text-slate-500">Simulated Payout Value:</span>
                 <span className="font-extrabold text-slate-900 text-sm">
-                  {getPayoutCurrencySymbol(selectedWithdrawal.method, selectedWithdrawal.currency, selectedWithdrawal.optionId)}
+                  {getPayoutCurrencySymbol(selectedWithdrawal.method, selectedWithdrawal.payoutCurrency || selectedWithdrawal.currency, selectedWithdrawal.optionId)}
                   {(selectedWithdrawal.payoutAmount ?? 0).toLocaleString()}
                 </span>
               </div>
+              {selectedWithdrawal.providerReferenceId && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-slate-500 flex-shrink-0">Sandbox Ref ID:</span>
+                  <span className="font-mono font-semibold text-emerald-700 text-right break-all">
+                    {selectedWithdrawal.providerReferenceId}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-slate-500">VEs Deducted / Reserved:</span>
                 <span className="font-bold text-[#800020]">{(selectedWithdrawal.currencyAmount ?? 0).toLocaleString()} VEs</span>

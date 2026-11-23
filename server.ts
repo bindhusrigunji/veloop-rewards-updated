@@ -1,7 +1,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import express from 'express';
-import { connectDB } from './server/db.js';
+import { connectDB, maskMongoUri } from './server/db.js';
 import { seedInitialData } from './server/seed/seedData.js';
 import { createApp } from './server/app.js';
 
@@ -18,7 +18,7 @@ async function bootstrap() {
 
   try {
     const mongoUri = await connectDB();
-    console.log(`MongoDB Ready: ${mongoUri.replace(/:([^:@]+)@/, ':****@')}`);
+    console.log(`MongoDB Ready: ${maskMongoUri(mongoUri)}`);
   } catch (err: any) {
     console.log('Failed to initialize MongoDB:', err?.message || err);
     process.exit(1);

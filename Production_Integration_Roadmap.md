@@ -9,8 +9,8 @@
 | Capability | Verified Current Sandbox State | Target VELOOP Production State (**Planned / Not Yet Implemented**) |
 | :--- | :--- | :--- |
 | **Database** | Embedded `MongoMemoryServer` fallback (`connectDB()` supports `MONGODB_URL`/`MONGODB_URI`, live `pingDB()`, `persistent: false`, URI credential masking) | Dedicated Managed **MongoDB Atlas** Replica Set (M10+ with VPC peering, TLS, and PITR backups) — *Planned / Not Yet Implemented* |
-| **Data Origin** | Seeded demo users (`demo@veloop.test`) & automated verification suites (`TC-01`–`TC-23`, `WS-01`–`WS-06`, `KPI-TEST-01`–`06`, `PH-01`–`06`) | Authenticated VELOOP user base + live partner reward streams tagged with `dataOrigin: 'production'` — *Planned / Not Yet Implemented* |
-| **Payout Rails** | Simulated status transitions (`PENDING -> APPROVED / REJECTED`), `Withdrawal.payoutCurrency` snapshot, partial unique `{userId, idempotencyKey}`, and `SandboxPaymentProvider` (`SBX-*` refs) | Live IMPS/UPI (RazorpayX/Cashfree), PayPal Payouts API, and Gift Voucher provider APIs — *Planned / Not Yet Implemented* |
+| **Data Origin** | Seeded demo users (`demo@veloop.test`) & automated verification suites (`TC-01`–`TC-23`, `WS-01`–`WS-06`, `KPI-TEST-01`–`06`, `PH-01`–`PH-07`) | Authenticated VELOOP user base + live partner reward streams tagged with `dataOrigin: 'production'` — *Planned / Not Yet Implemented* |
+| **Payout Rails** | Simulated status transitions (`PENDING -> APPROVED / REJECTED`), `Withdrawal.payoutCurrency` snapshot, partial unique `{userId, idempotencyKey}`, `WITHDRAWAL_IDEMPOTENCY_REPLAY` audit logging, and `SandboxPaymentProvider` (`SBX-*` refs) | Live IMPS/UPI (RazorpayX/Cashfree), PayPal Payouts API, and Gift Voucher provider APIs — *Planned / Not Yet Implemented* |
 | **Referrals & Fraud Controls** | `Referral` schema, `User.referralCode`/`referredByUserId`, invite & signup attribution, self-referral/duplicate locks (`TC-19` `PASS`), `rewardAmountVes: 0` pending rules | Business-rule reward payouts + **Proposed / Optional** device fingerprinting (requires VELOOP privacy/legal approval and retention rules) — *Planned / Not Yet Implemented* |
 | **Conflict & Health Endpoints** | Existing in repo: `GET /api/admin/user-conflicts`, `GET /api/admin/referrals`, `GET /api/admin/analytics`, `GET /api/health` (with live ping latency) | Extended pre-ingestion reconciliation against staged production exports (`user_reconciliation_queue`) and production monitoring alerts — *Planned / Not Yet Implemented* |
 
@@ -89,14 +89,14 @@
 - **Implementation Tasks:**
   1. **Strict Production Data Isolation (`Planned / Not Yet Implemented`):**
      - Update analytics queries (`GET /api/admin/analytics`, currently hardcoded to `SIMULATED_DEMO_DATA` when `productionDataConnected === false`) to enforce explicit `dataOrigin: 'production'` filtering in production dashboards so simulated/QA records can never mix with live VELOOP KPIs.
-  2. **Unlock the 7 Remaining `Not Testable` KPIs (`KPI-45` Now Implemented in Sandbox):**
+  2. **Unlock the 6 Remaining `Not Testable` KPIs (`KPI-45` & `KPI-34` Now Implemented in Sandbox):**
      - `KPI-45`: **Referral Invite-to-Signup Conversion Rate (%)** — *Implemented in sandbox via `Referral` model (`TC-19` `PASS`); automated VEs payout rules still pending VELOOP sign-off.*
+     - `KPI-34`: **Duplicate Idempotency Prevention Count** — *Implemented in sandbox via `AuditLog` (`action: 'WITHDRAWAL_IDEMPOTENCY_REPLAY'`) and surfaced in `kpis.duplicateIdempotencyBlockedCount` (`PH-04` `PASS`).*
      - `KPI-06`: **Daily Active Users (DAU)** *(requires `SessionLogs` / `lastLoginAt`)*
      - `KPI-07`: **Monthly Active Users (MAU)** *(requires `SessionLogs`)*
      - `KPI-08`: **DAU / MAU Stickiness Ratio** *(derived from `KPI-06` and `KPI-07`)*
      - `KPI-10`: **User Retention Rate (Day-7 / Day-30)** *(requires `SessionLogs` / `ActivityLogs` + `User.createdAt`)*
      - `KPI-27`: **Ad-Watch eCPM / Ad Revenue Yield** *(requires external `AdRevenue` / ad-mediation feed)*
-     - `KPI-34`: **Duplicate Idempotency Prevention Count** *(requires persisting a `DUPLICATE_BLOCKED` counter/metric in `PayoutService`)*
      - `KPI-46`: **Referred User LTV vs Organic LTV** *(`User.referredByUserId` is now implemented; downstream `AdRevenue` / gross LTV telemetry remains missing)*
      - *(Also instrument `TaskEvents` and `FeatureEvents` per `Analytics_Specification.md` Section 5 for task completion/abandonment and feature adoption.)*
   3. **Materialized Daily KPI Snapshots (`Planned / Not Yet Implemented`):**
@@ -104,7 +104,7 @@
 - **Measurable Acceptance Criteria:**
   - `0` cross-contamination between `simulated` and `production` rows in staging/production analytics API responses.
   - All 12 `Needs Business Confirmation` KPIs have written formula sign-off from VELOOP stakeholders.
-  - All 8 Not-Testable KPIs (`KPI-06`, `KPI-07`, `KPI-08`, `KPI-10`, `KPI-27`, `KPI-34`, `KPI-45`, `KPI-46`) emit verified non-fabricated outputs in staging when fed test telemetry, and `GET /api/admin/analytics` dashboard queries complete in `< 500ms` under staging load.
+  - The 6 remaining Not-Testable KPIs (`KPI-06`, `KPI-07`, `KPI-08`, `KPI-10`, `KPI-27`, `KPI-46`) emit verified non-fabricated outputs in staging when fed external/session telemetry, and `GET /api/admin/analytics` dashboard queries complete in `< 500ms` under staging load.
 
 ---
 
@@ -113,9 +113,9 @@
 - **Dependencies:** Phases 1–4 complete in staging; penetration/security review; DR backup cluster available.
 - **Responsible Owner Roles:** `Security / AppSec Lead`, `QA / Test Engineering Lead`, `DevOps / Release Engineering Lead`.
 - **Implementation Tasks:**
-  1. **Security Hardening (`Planned / Not Yet Implemented`):**
-     - Upgrade current static JWT auth to short-lived access tokens with refresh token rotation and revocation, strict CORS origin allowlists, Redis-backed distributed rate limiting, and HMAC signature verification on all inbound ad-mediation and payout-gateway webhooks.
-     - Restrict Admin Portal (`/api/admin/*`) behind MFA-verified admin accounts, RBAC least-privilege policies, and VPN/office IP allowlists.
+  1. **Security Hardening (`Origin CORS + Input Validation Implemented; Enterprise Auth/WAF Planned`):**
+     - *Already Implemented in Sandbox:* Strict `JWT_SECRET` production requirement with ephemeral `randomBytes(32)` fallback in dev/test, origin-checked CORS (`CORS_ORIGIN` / `APP_URL`), `trust proxy` IP normalization, strict string/object input checks blocking `$`-prefixed operators (`PH-07`), and route rate limiting.
+     - *Remaining Enterprise Upgrades (`Planned / Not Yet Implemented`):* Short-lived access tokens with refresh token rotation/revocation, Redis-backed distributed rate limiting across multiple instances, HMAC signature verification on inbound ad-mediation and payout-gateway webhooks, and admin MFA/VPN allowlists.
   2. **Verification & Backup Restoration Testing (`Planned / Not Yet Implemented`):**
      - **Future Staging Verification Target:** Once `Referral` and Atlas integrations are built, execute the full 23-case automated test suite against Staging Atlas (targeting `TC-19` and `TC-23` passing alongside `TC-01`–`TC-22`) plus end-to-end payment sandbox webhook tests.
      - Perform a documented **Backup Restoration Drill**: restore an encrypted Atlas point-in-time snapshot into an isolated recovery cluster, verify `WalletTransaction` checksum parity (`KPI-30 = 100%`) and wallet reconciliation parity, and record measured RPO/RTO against target SLA.
@@ -154,8 +154,8 @@
 
 | Workstream | Status | Notes |
 | :--- | :---: | :--- |
-| **Core Sandbox App, Referral Tracking & Security Hardening** | **Completed in Sandbox** | Express API, 7 Mongoose models (`User`, `Wallet`, `WalletTransaction`, `Withdrawal`, `PayoutOption`, `AuditLog`, `Referral`), `WalletService`, `PayoutService` + `SandboxPaymentProvider`, `ReferralService`, `/api/health`, `/api/admin/analytics`, `/api/admin/referrals`, `/api/admin/user-conflicts`, security headers, and React UI verified in embedded `MongoMemoryServer`. |
-| **Automated Test Suites & Documentation** | **Completed in Sandbox** | 41 automated checks across 4 suites (`TC-01`–`TC-23`: `22 PASS`, `1 NOT_TESTABLE` (`TC-23`); `WS-01`–`06`: `6 PASS`; `KPI-TEST-01`–`06`: `6 PASS`; `PH-01`–`06`: `6 PASS`); KPI audit (`27 Validated`, `12 Needs Business Confirmation`, `7 Not Testable`), ER audit, and security docs updated. |
+| **Core Sandbox App, Referral Tracking & Security Hardening** | **Completed in Sandbox** | Express API, 7 Mongoose models (`User`, `Wallet`, `WalletTransaction`, `Withdrawal`, `PayoutOption`, `AuditLog`, `Referral`), `WalletService`, `PayoutService` + `SandboxPaymentProvider`, `ReferralService`, `/api/health`, `/api/admin/analytics`, `/api/admin/referrals`, `/api/admin/user-conflicts`, origin-checked CORS, input/operator validation, and React UI verified in embedded `MongoMemoryServer`. |
+| **Automated Test Suites & Documentation** | **Completed in Sandbox** | 42 tracked cases across 4 suites (`TC-01`–`TC-23`: `22 PASS`, `1 NOT_TESTABLE` (`TC-23`); `WS-01`–`06`: `6 PASS`; `KPI-TEST-01`–`06`: `6 PASS`; `PH-01`–`07`: `7 PASS` = **`41 PASS, 0 FAIL, 1 NOT_TESTABLE`**); KPI audit (`28 Validated`, `12 Needs Business Confirmation`, `6 Not Testable`), ER audit, and security docs updated. |
 | **VELOOP External Access & Secrets** | **External Dependency (Blocked)** | Requires VELOOP-provisioned MongoDB Atlas production/staging URI, IP/VPC allowlisting, Core Auth/SSO exports, Ad Mediation postbacks, and live payment gateway credentials (RazorpayX/Cashfree/PayPal). |
 | **VELOOP Stakeholder Approvals** | **Approval Pending** | Requires formal sign-off on 12 KPI business definitions (`KPI-02, 05, 09, 16, 17, 20, 21, 26, 32, 39, 40, 41`), referral reward payout rules, authoritative conflict-precedence rules, FX valuation rates, UTC vs IST cutoff, and privacy/legal approval before any device fingerprinting. |
 | **Production Engineering Build-Out** | **Planned / Not Yet Implemented** | Requires `dataOrigin` separation across models, `SessionLogs`, `TaskEvents`, `FeatureEvents`, `referenceType` discriminators, `PayoutOption` soft-delete guards, MFA/HMAC/Redis hardening, backup-restore drills, and alerting. |

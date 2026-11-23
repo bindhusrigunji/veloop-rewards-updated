@@ -70,6 +70,8 @@ export const AdminDashboardPage: React.FC = () => {
   // Audit logs tab state
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [withdrawalFeedback, setWithdrawalFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [optionFeedback, setOptionFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const loadAllAdminData = async () => {
     setIsLoading(true);
@@ -111,6 +113,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const handleApproveWithdrawal = async (withdrawal: WithdrawalRecord) => {
     setProcessingWithdrawalId(withdrawal.withdrawalId);
+    setWithdrawalFeedback(null);
     try {
       const res = await api.adminApproveWithdrawal(
         withdrawal.withdrawalId,
@@ -118,10 +121,14 @@ export const AdminDashboardPage: React.FC = () => {
       );
       if (res.success) {
         setApprovalNote('');
+        setWithdrawalFeedback({
+          type: 'success',
+          message: res.message || `Withdrawal ${withdrawal.withdrawalId} approved in sandbox mode.`
+        });
         await loadAllAdminData();
       }
     } catch (err: any) {
-      alert(`Approval error: ${err.message}`);
+      setWithdrawalFeedback({ type: 'error', message: `Approval error: ${err.message}` });
     } finally {
       setProcessingWithdrawalId(null);
     }
@@ -131,11 +138,15 @@ export const AdminDashboardPage: React.FC = () => {
     e.preventDefault();
     if (!selectedWithdrawalForReject) return;
     if (!rejectionReason.trim()) {
-      alert('A rejection reason is required for compliance audit logs.');
+      setWithdrawalFeedback({
+        type: 'error',
+        message: 'A rejection reason is required for compliance audit logs.'
+      });
       return;
     }
 
     setProcessingWithdrawalId(selectedWithdrawalForReject.withdrawalId);
+    setWithdrawalFeedback(null);
     try {
       const res = await api.adminRejectWithdrawal(
         selectedWithdrawalForReject.withdrawalId,
@@ -144,10 +155,14 @@ export const AdminDashboardPage: React.FC = () => {
       if (res.success) {
         setSelectedWithdrawalForReject(null);
         setRejectionReason('');
+        setWithdrawalFeedback({
+          type: 'success',
+          message: res.message || 'Withdrawal rejected and VEs refunded to wallet.'
+        });
         await loadAllAdminData();
       }
     } catch (err: any) {
-      alert(`Rejection error: ${err.message}`);
+      setWithdrawalFeedback({ type: 'error', message: `Rejection error: ${err.message}` });
     } finally {
       setProcessingWithdrawalId(null);
     }
@@ -195,6 +210,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const handleCreatePayoutOption = async (e: React.FormEvent) => {
     e.preventDefault();
+    setOptionFeedback(null);
     try {
       const res = await api.adminCreatePayoutOption({
         name: newOptionForm.name,
@@ -205,7 +221,7 @@ export const AdminDashboardPage: React.FC = () => {
         active: true
       });
       if (res.success) {
-        alert('Payout voucher created successfully!');
+        setOptionFeedback({ type: 'success', message: 'Payout voucher created successfully!' });
         setNewOptionForm({
           name: '',
           type: 'UPI',
@@ -216,7 +232,7 @@ export const AdminDashboardPage: React.FC = () => {
         await loadAllAdminData();
       }
     } catch (err: any) {
-      alert(`Error creating option: ${err.message}`);
+      setOptionFeedback({ type: 'error', message: `Error creating option: ${err.message}` });
     }
   };
 
@@ -270,7 +286,7 @@ export const AdminDashboardPage: React.FC = () => {
               <Database className="w-6 h-6 text-[#172554]" />
             </div>
             <div className="space-y-1">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-bold text-sm">
                   Active Database Engine: {dbStatus?.mode === 'atlas' ? 'MongoDB Atlas Cloud' : 'Embedded MongoDB Storage'}
                 </h3>
@@ -278,6 +294,11 @@ export const AdminDashboardPage: React.FC = () => {
                   dbStatus?.connected ? 'bg-emerald-200 text-emerald-900' : 'bg-amber-200 text-amber-900'
                 }`}>
                   {dbStatus?.connected ? 'Online' : 'Failover Active'}
+                </span>
+                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                  dbStatus?.persistent ? 'bg-blue-100 text-blue-900' : 'bg-rose-100 text-rose-900'
+                }`}>
+                  {dbStatus?.persistent ? 'Persistent Storage' : 'Non-Persistent Sandbox'}
                 </span>
               </div>
               <p className="text-xs opacity-90 max-w-2xl leading-relaxed">
@@ -390,9 +411,26 @@ export const AdminDashboardPage: React.FC = () => {
           <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center gap-2">
             <Shield className="w-4 h-4 text-[#4169E1] flex-shrink-0" />
             <span>
-              <strong>Sandbox Simulation Notice:</strong> Approving a request updates its database status to <code className="font-mono">APPROVED</code> only. No live UPI, PayPal, bank transfer, or gift-card payment gateway is executed.
+              <strong>Sandbox Simulation Notice:</strong> Approving a request updates its database status to <code className="font-mono">APPROVED</code> with a simulated <code className="font-mono">SBX-*</code> reference only. No live UPI, PayPal, bank transfer, or gift-card payment gateway is executed.
             </span>
           </div>
+
+          {withdrawalFeedback && (
+            <div className={`p-3 rounded-xl text-xs flex items-center justify-between gap-2 border ${
+              withdrawalFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-rose-50 border-rose-200 text-rose-900'
+            }`}>
+              <span>{withdrawalFeedback.message}</span>
+              <button
+                type="button"
+                onClick={() => setWithdrawalFeedback(null)}
+                className="font-bold underline cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
 
           <div className="flex items-center gap-2">
             {['PENDING', 'APPROVED', 'REJECTED', 'ALL'].map((st) => (
@@ -441,13 +479,16 @@ export const AdminDashboardPage: React.FC = () => {
                         </td>
                         <td className="py-3.5 px-4 font-semibold text-slate-800">{w.method}</td>
                         <td className="py-3.5 px-4 font-black text-emerald-700">
-                          {getPayoutCurrencySymbol(w.method, w.currency, w.optionId)}{w.payoutAmount}
+                          {getPayoutCurrencySymbol(w.method, w.payoutCurrency || w.currency, w.optionId)}{w.payoutAmount}
                         </td>
                         <td className="py-3.5 px-4 font-bold text-[#800020]">
                           {w.currencyAmount.toLocaleString()} VEs
                         </td>
                         <td className="py-3.5 px-4 font-mono text-slate-600 truncate max-w-xs">
-                          {formatPayoutDetails(w.payoutDetails)}
+                          <div>{formatPayoutDetails(w.payoutDetails)}</div>
+                          {w.providerReferenceId && (
+                            <div className="text-[10px] text-emerald-700">Ref: {w.providerReferenceId}</div>
+                          )}
                         </td>
                         <td className="py-3.5 px-4">
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -461,7 +502,7 @@ export const AdminDashboardPage: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-3.5 px-6 text-right">
-                          {w.status === 'PENDING' ? (
+                          {w.status === 'PENDING' || w.status === 'PROCESSING' ? (
                             <div className="flex items-center justify-end gap-2">
                               <button
                                 onClick={() => handleApproveWithdrawal(w)}
@@ -782,6 +823,16 @@ export const AdminDashboardPage: React.FC = () => {
               <Gift className="w-4 h-4 text-[#800020]" />
               <span>Add New Payout Voucher</span>
             </h3>
+
+            {optionFeedback && (
+              <div className={`p-3 rounded-xl text-xs border ${
+                optionFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}>
+                {optionFeedback.message}
+              </div>
+            )}
 
             <form onSubmit={handleCreatePayoutOption} className="space-y-3 text-xs">
               <div>
