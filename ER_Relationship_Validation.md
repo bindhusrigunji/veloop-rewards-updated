@@ -1,6 +1,6 @@
 # VELoop Rewards – ER Relationship Validation Report
 
-> **Important Scope & Implementation Notice:** MongoDB/Mongoose does **not** enforce relational database-level foreign key (`FOREIGN KEY`) constraints. Every validated relationship below is **application-enforced** in Express/TypeScript services and Mongoose schema validation, rather than enforced by database-level foreign key constraints. Any proposed schema changes in Section 4 are **recommendations only** and have **not yet been implemented or production-verified**.
+> **Important Scope & Implementation Notice:** MongoDB/Mongoose does **not** enforce relational database-level foreign key (`FOREIGN KEY`) constraints. Every validated relationship below is **application-enforced** in Express/TypeScript services and Mongoose schema validation across both embedded test runs (`MongoMemoryServer`) and hosted Render + MongoDB Atlas (`connected: true`, `persistent: true`, preserving `SIMULATED_DEMO_DATA`). Real payment gateway settlement callbacks and actual VELOOP production telemetry feeds remain **NOT IMPLEMENTED / NOT CONNECTED**, and proposed schema extensions in Section 4 are recommendations only.
 
 ---
 
@@ -37,7 +37,7 @@ Status classifications used below:
 | **ER-05:** `Withdrawal` ↔ `WalletTransaction` | **1 : 1 (Debit) + 0..1 (Refund)** | `Withdrawal.transactionId` & `WalletTransaction.referenceId` | **Validated (application-enforced)** | Verified in `TC-17` & `WS-01`–`WS-06`. Debit reservation sets `Withdrawal.transactionId`; rejection refund sets `WalletTransaction.referenceId = withdrawalId`. |
 | **ER-06:** `User` → `AuditLog` (`actorId`, `targetUserId`) | **1 : N** | String IDs `actorId`, `targetUserId` | **Validated (application-enforced)** | Verified in `TC-22`, `WS-04`–`WS-06`, and `PH-04` (including `ADMIN_WALLET_*`, `WITHDRAWAL_*`, and `WITHDRAWAL_IDEMPOTENCY_REPLAY` telemetry). `AuditLog.referenceId` remains polymorphic without a `referenceType` discriminator field. |
 | **ER-07:** `User` → `Referral` (Referrer ↔ Referee) | **1 : N** | `Referral.{referrerUserId, refereeUserId}` & `User.referredByUserId` | **Validated (application-enforced)** | Implemented via `/server/models/Referral.ts` and `ReferralService`. Unique referral codes (`User.referralCode`), self-referral blocks, and partial unique indexes prevent duplicate attribution (`TC-19`, `PH-01`–`PH-03`). Automated reward payouts remain disabled (`0 VEs`, `PENDING_BUSINESS_RULE`) pending stakeholder confirmation. |
-| **ER-08:** `WalletTransaction` → `AdNetwork` / `GameSession` / `PayoutGateway` | **N : 1 (External)** | `source` enum + `metadata` | **External integration not testable in sandbox** | External third-party ad-mediation webhooks, game servers, and live UPI/PayPal gateway settlement callbacks are outside the sandbox runtime (`TC-23`). Payout approvals execute `SandboxPaymentProvider` (`SBX-*` simulated references). |
+| **ER-08:** `WalletTransaction` → `AdNetwork` / `GameSession` / `PayoutGateway` | **N : 1 (External)** | `source` enum + `metadata` | **NOT IMPLEMENTED / NOT CONNECTED** | External third-party ad-mediation webhooks, game servers, and live UPI/PayPal gateway settlement callbacks are not implemented or connected. Payout approvals execute `SandboxPaymentProvider` (`SBX-*` simulated references over `SIMULATED_DEMO_DATA`). |
 
 ---
 

@@ -1,18 +1,18 @@
 # VELoop Rewards – Production Integration Roadmap
 
-> **Readiness Disclaimer:** This application currently operates strictly in a **Simulated / Embedded Sandbox Environment** (`MongoMemoryServer` seeded demo data, `productionDataConnected: false`). Production MongoDB Atlas connectivity, live VELOOP user data, payment gateway payouts, and proposed schema extensions are **Planned / Not Yet Implemented**. This document makes **no claim** of production readiness, live VELOOP data access, or live payment gateway integration.
+> **Readiness Disclaimer:** On hosted Render (`https://veloop-rewards-fpii.onrender.com/`), the application is connected to **MongoDB Atlas** (`healthy`, `connected: true`, `persistent: true`) with existing **`SIMULATED_DEMO_DATA`** preserved and the **`NODE_ENV=production` automatic demo-seeding guard** deployed; local/container test runners without Atlas IP access fall back to embedded `MongoMemoryServer` (`persistent: false`, `SIMULATED_SANDBOX_FALLBACK`). All current wallet rewards, payouts, withdrawals, and analytics are strictly **`SIMULATED_DEMO_DATA`**, and **real payment integrations and actual VELOOP production data remain NOT IMPLEMENTED / NOT CONNECTED (`productionDataConnected: false`)**.
 
 ---
 
 ## Environment Comparison
 
-| Capability | Verified Current Sandbox State | Target VELOOP Production State (**Planned / Not Yet Implemented**) |
+| Capability | Verified Current State (`SIMULATED_DEMO_DATA`) | Target Live VELOOP Production State (**NOT IMPLEMENTED / NOT CONNECTED**) |
 | :--- | :--- | :--- |
-| **Database** | Embedded `MongoMemoryServer` fallback (`connectDB()` supports `MONGODB_URL`/`MONGODB_URI`, live `pingDB()`, `persistent: false`, URI credential masking) | Dedicated Managed **MongoDB Atlas** Replica Set (M10+ with VPC peering, TLS, and PITR backups) — *Planned / Not Yet Implemented* |
-| **Data Origin** | Seeded demo users (`demo@veloop.test`) & automated verification suites (`TC-01`–`TC-23`, `WS-01`–`WS-06`, `KPI-TEST-01`–`06`, `PH-01`–`PH-07`) | Authenticated VELOOP user base + live partner reward streams tagged with `dataOrigin: 'production'` — *Planned / Not Yet Implemented* |
-| **Payout Rails** | Simulated status transitions (`PENDING -> APPROVED / REJECTED`), `Withdrawal.payoutCurrency` snapshot, partial unique `{userId, idempotencyKey}`, `WITHDRAWAL_IDEMPOTENCY_REPLAY` audit logging, and `SandboxPaymentProvider` (`SBX-*` refs) | Live IMPS/UPI (RazorpayX/Cashfree), PayPal Payouts API, and Gift Voucher provider APIs — *Planned / Not Yet Implemented* |
-| **Referrals & Fraud Controls** | `Referral` schema, `User.referralCode`/`referredByUserId`, invite & signup attribution, self-referral/duplicate locks (`TC-19` `PASS`), `rewardAmountVes: 0` pending rules | Business-rule reward payouts + **Proposed / Optional** device fingerprinting (requires VELOOP privacy/legal approval and retention rules) — *Planned / Not Yet Implemented* |
-| **Conflict & Health Endpoints** | Existing in repo: `GET /api/admin/user-conflicts`, `GET /api/admin/referrals`, `GET /api/admin/analytics`, `GET /api/health` (with live ping latency) | Extended pre-ingestion reconciliation against staged production exports (`user_reconciliation_queue`) and production monitoring alerts — *Planned / Not Yet Implemented* |
+| **Database** | Hosted Render connected to MongoDB Atlas (`healthy`, `connected: true`, `persistent: true`, `NODE_ENV=production` demo-seeding guard active); local container fallback uses `MongoMemoryServer` (`persistent: false`) with `MONGODB_URI` priority & credential masking | Dedicated Managed **MongoDB Atlas** Production Cluster (M10+ with VPC peering, TLS, PITR backups, and isolated production dataset) — *NOT IMPLEMENTED / NOT CONNECTED* |
+| **Data Origin** | Preserved `SIMULATED_DEMO_DATA` demo users (`demo@veloop.test`) & `43 PASS` automated checks (`TC-01`–`TC-23`, `WS-01`–`WS-06`, `KPI-TEST-01`–`06`, `PH-01`–`PH-09`) | Authenticated VELOOP user base + live partner reward streams tagged with `dataOrigin: 'production'` — *NOT IMPLEMENTED / NOT CONNECTED* |
+| **Payout Rails** | Simulated status transitions (`PENDING -> APPROVED / REJECTED`), `Withdrawal.payoutCurrency` snapshot, partial unique `{userId, idempotencyKey}`, `WITHDRAWAL_IDEMPOTENCY_REPLAY` audit logging, and `SandboxPaymentProvider` (`SBX-*` refs) | Live IMPS/UPI (RazorpayX/Cashfree), PayPal Payouts API, and Gift Voucher provider APIs — *NOT IMPLEMENTED / NOT CONNECTED* |
+| **Referrals & Fraud Controls** | `Referral` schema, `User.referralCode`/`referredByUserId`, invite & signup attribution, self-referral/duplicate locks (`TC-19` `PASS`), `rewardAmountVes: 0` pending rules | Business-rule reward payouts + **Proposed / Optional** device fingerprinting (requires VELOOP privacy/legal approval and retention rules) — *NOT IMPLEMENTED / NOT CONNECTED* |
+| **Conflict & Health Endpoints** | Existing in repo: `GET /api/admin/user-conflicts`, `GET /api/admin/referrals`, `GET /api/admin/analytics`, `GET /api/health` (with live ping latency & Atlas diagnostics) | Extended pre-ingestion reconciliation against staged production exports (`user_reconciliation_queue`) and production monitoring alerts — *NOT IMPLEMENTED / NOT CONNECTED* |
 
 ---
 
@@ -33,7 +33,7 @@
        - **Games/Wheel:** Game Server Event Bus
        - **Payout Settlements:** Payment Gateway Settlement & Reversal Webhooks
 - **Measurable Acceptance Criteria:**
-  - **Future Staging/Production Criterion:** Staging & Production Atlas clusters pass TLS connectivity check (`isAtlasConnected === true`), enabling `TC-23` to transition from `NOT_TESTABLE` to `PASS` in future staging runs.
+  - **Dedicated Production Atlas Criterion:** Render demo Atlas connectivity is already verified (`connected: true`, `persistent: true`); dedicated production M10+ Atlas with VPC peering must likewise pass isolated CI/CD connectivity checks so `TC-23` executes without container IP restrictions (`NOT_TESTABLE` locally).
   - Zero credentials present in source repository or client bundle; 100% of secrets loaded via secret manager.
   - Written API/webhook payload specifications signed off for all 4 external data feeds.
 
@@ -123,7 +123,7 @@
      - Execute blue/green deployment gated by `/api/health` readiness probes (which already exist in `server/app.ts`) and post-deploy smoke checks.
      - Maintain a tested **Rollback Procedure**: ensure all Phase 2 schema additions remain backward-compatible during rollout, document explicit abort triggers (error rate `> 1%`, ledger invariant failure, or payout queue failure), and retain instant blue/green DNS/load-balancer switchback + payout-freeze kill switch without destructive DB down-migrations.
 - **Measurable Acceptance Criteria:**
-  - **Future Staging Acceptance Criterion:** Achieve `100%` automated test pass rate (`23/23` tests passing with `0` failures, advancing from the current sandbox baseline of `21 PASS / 2 NOT_TESTABLE`) against managed Staging Atlas.
+  - **Future CI/CD & Production Staging Criterion:** Advance beyond the current local/container test baseline (**`43 PASS · 0 FAIL · 1 NOT_TESTABLE`** across 44 tracked checks, where `TC-19` already passes and `TC-23` is verified externally on Render + Atlas) by executing all 44 checks end-to-end inside an IP-allowlisted staging runner against dedicated staging Atlas (`44/44 PASS`).
   - Backup restoration test succeeds with `0` corrupted/missing ledger rows and measured RPO/RTO within VELOOP SLA targets.
   - Rollback drill completes successfully in staging within `< 10 minutes` without data loss.
   - External security scan reports `0` Critical/High vulnerabilities before production cutover.
@@ -154,8 +154,9 @@
 
 | Workstream | Status | Notes |
 | :--- | :---: | :--- |
-| **Core Sandbox App, Referral Tracking & Security Hardening** | **Completed in Sandbox** | Express API, 7 Mongoose models (`User`, `Wallet`, `WalletTransaction`, `Withdrawal`, `PayoutOption`, `AuditLog`, `Referral`), `WalletService`, `PayoutService` + `SandboxPaymentProvider`, `ReferralService`, `/api/health`, `/api/admin/analytics`, `/api/admin/referrals`, `/api/admin/user-conflicts`, origin-checked CORS, input/operator validation, and React UI verified in embedded `MongoMemoryServer`. |
-| **Automated Test Suites & Documentation** | **Completed in Sandbox** | 42 tracked cases across 4 suites (`TC-01`–`TC-23`: `22 PASS`, `1 NOT_TESTABLE` (`TC-23`); `WS-01`–`06`: `6 PASS`; `KPI-TEST-01`–`06`: `6 PASS`; `PH-01`–`07`: `7 PASS` = **`41 PASS, 0 FAIL, 1 NOT_TESTABLE`**); KPI audit (`28 Validated`, `12 Needs Business Confirmation`, `6 Not Testable`), ER audit, and security docs updated. |
-| **VELOOP External Access & Secrets** | **External Dependency (Blocked)** | Requires VELOOP-provisioned MongoDB Atlas production/staging URI, IP/VPC allowlisting, Core Auth/SSO exports, Ad Mediation postbacks, and live payment gateway credentials (RazorpayX/Cashfree/PayPal). |
+| **Core App, Referral Tracking & Security Hardening** | **Completed (Demo / Sandbox Scope)** | Express API, 7 Mongoose models (`User`, `Wallet`, `WalletTransaction`, `Withdrawal`, `PayoutOption`, `AuditLog`, `Referral`), `WalletService`, `PayoutService` + `SandboxPaymentProvider`, `ReferralService`, `/api/health`, `/api/admin/analytics`, `/api/admin/referrals`, `/api/admin/user-conflicts`, `NODE_ENV=production` seeding guard, origin-checked CORS, input/operator validation, and React UI. |
+| **Render Deployment & MongoDB Atlas Persistence** | **Verified Healthy (`SIMULATED_DEMO_DATA`)** | Hosted Render deployment (`https://veloop-rewards-fpii.onrender.com/`) verified healthy with MongoDB Atlas (`connected: true`, `persistent: true`), existing Atlas `SIMULATED_DEMO_DATA` preserved, and `NODE_ENV=production` auto-seeding disabled (`PH-09`). |
+| **Automated Test Suites & Documentation** | **Completed (`43 PASS`)** | 44 tracked checks across 4 suites (`TC-01`–`TC-23`: `22 PASS`, `1 NOT_TESTABLE` (`TC-23` inside container); `WS-01`–`06`: `6 PASS`; `KPI-TEST-01`–`06`: `6 PASS`; `PH-01`–`09`: `9 PASS` = **`43 PASS, 0 FAIL, 1 NOT_TESTABLE`**); KPI audit (`28 Validated`, `12 Needs Business Confirmation`, `6 Not Testable`), ER audit, audit report, and security docs synchronized. |
+| **Real Payments & Live VELOOP Data Feeds** | **NOT IMPLEMENTED / NOT CONNECTED** | Requires VELOOP Core Auth/SSO exports, Ad Mediation S2S postbacks (`AdRevenue`), `SessionLogs`/`TaskEvents`/`FeatureEvents` telemetry, and live payment gateway credentials/webhooks (RazorpayX/Cashfree/PayPal). |
 | **VELOOP Stakeholder Approvals** | **Approval Pending** | Requires formal sign-off on 12 KPI business definitions (`KPI-02, 05, 09, 16, 17, 20, 21, 26, 32, 39, 40, 41`), referral reward payout rules, authoritative conflict-precedence rules, FX valuation rates, UTC vs IST cutoff, and privacy/legal approval before any device fingerprinting. |
-| **Production Engineering Build-Out** | **Planned / Not Yet Implemented** | Requires `dataOrigin` separation across models, `SessionLogs`, `TaskEvents`, `FeatureEvents`, `referenceType` discriminators, `PayoutOption` soft-delete guards, MFA/HMAC/Redis hardening, backup-restore drills, and alerting. |
+| **Commercial Production Engineering Build-Out** | **NOT IMPLEMENTED** | Requires dedicated production Atlas VPC/backups, `dataOrigin` separation across models, `ClientSession` transactions, `claim-daily` atomic lock, `referenceType` discriminators, `PayoutOption` soft-delete guards, MFA/HMAC/Redis hardening, backup-restore drills, and alerting. |

@@ -1,6 +1,6 @@
 # VELoop Rewards – Wallet, Rewards, Withdrawal & Referral Analytics Specification
 
-**Strict Separation Guarantee:** All analytics datasets in the current runtime explicitly carry `dataOrigin: 'SIMULATED_DEMO'` (`productionDataConnected: false`) when operating in the embedded/sandbox environment. Simulated records will **never** be merged into production tables or KPIs.
+**Strict Separation Guarantee (`SIMULATED_DEMO_DATA`):** All wallet rewards, payouts, withdrawals, and analytics datasets in the current runtime explicitly represent **`SIMULATED_DEMO_DATA`** (`dataOrigin: 'SIMULATED_DEMO'`, `productionDataConnected: false`) — including preserved demo records on the verified Render + MongoDB Atlas deployment (`connected=true`, `persistent=true`, `NODE_ENV=production` seeding guard active) as well as embedded `MongoMemoryServer` test runs. **Real payment integrations and actual VELOOP production data remain NOT IMPLEMENTED / NOT CONNECTED** and will **never** be mixed with simulated records.
 
 ---
 
@@ -206,14 +206,14 @@ Running `GET /api/admin/analytics` against the unmodified initial sandbox seed p
 | **Total Documented KPIs** | **`KPI-01` – `KPI-46`** | **46** | **`28 Validated` (all implemented) + `12 Needs Business Confirmation` + `6 Not Testable`**. |
 
 ### 6.5 Verification Results & Remaining Implementation Limitations
-- **Automated Test Execution Evidence (`MongoMemoryServer` sandbox):**
-  - `npm test`: `TOTAL: 23 | PASS: 22 | FAIL: 0 | NOT TESTABLE: 1` (`TC-23`)
+- **Automated Test Execution Evidence (Local/Container `MongoMemoryServer` Runner — **`43 PASS | 0 FAIL | 1 NOT_TESTABLE`**):**
+  - `npm test`: `TOTAL: 23 | PASS: 22 | FAIL: 0 | NOT_TESTABLE: 1` (`TC-23` unavailable inside local container; externally verified on Render + Atlas `connected=true, persistent=true`)
   - `npm run test:security`: `TOTAL: 6 | PASS: 6 | FAIL: 0`
   - `npm run test:kpi`: `TOTAL: 6 | PASS: 6 | FAIL: 0`
-  - `npm run test:hardening`: `TOTAL: 7 | PASS: 7 | FAIL: 0`
+  - `npm run test:hardening`: `TOTAL: 9 | PASS: 9 | FAIL: 0` (`PH-01`–`PH-09`, including `NODE_ENV=production` seeding guard)
   - `npm run lint` (`tsc --noEmit`) & `npm run build` (`vite build`): passed with exit code `0`.
 - **Remaining Limitations:**
   1. `KPI-40` (`totalPayoutValueINR`, `totalPayoutValueUSD`) remains `0` pending finance FX/consolidation sign-off.
   2. `CANCELLED` remains grouped inside `withdrawalStats.rejectedCount` (`KPI-38`, `KPI-39`) pending stakeholder sign-off.
   3. Aggregations execute in Node memory over `.lean()` collections rather than MongoDB `$group` pipelines.
-  4. Automated referral VEs rewards remain paused (`0 VEs`) until VELOOP approves reward business rules.
+  4. Automated referral VEs rewards remain paused (`0 VEs`) until VELOOP approves reward business rules, and real payment integrations / actual VELOOP production telemetry (`SessionLogs`, `TaskEvents`, `FeatureEvents`, `AdRevenue`) remain **NOT IMPLEMENTED / NOT CONNECTED**.

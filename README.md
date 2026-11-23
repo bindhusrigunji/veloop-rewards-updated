@@ -2,7 +2,10 @@
 
 A full-stack MERN (MongoDB, Express.js, React 19, Node.js + TypeScript) fintech rewards wallet, double-entry ledger, sandbox payout disbursement workflow, referral attribution engine, and administrative analytics platform.
 
-> **Environment Classification Notice:** When external `MONGODB_URL` / `MONGODB_URI` credentials are not connected or whitelisted, the backend automatically operates on an embedded `MongoMemoryServer` sandbox (`persistent: false`, `dataClassification: 'SIMULATED_SANDBOX_FALLBACK'`) seeded with **simulated/demo data**. No actual VELOOP production records are mixed into the current environment.
+> **Environment & Data Classification Notice (`SIMULATED_DEMO_DATA`):**
+> - **Hosted Render + MongoDB Atlas:** Render deployment is verified **healthy** with MongoDB Atlas (`connected: true`, `persistent: true`), existing Atlas demo records preserved, and the **`NODE_ENV=production` automatic demo-seeding guard** (`seedIfAllowed` / `seedInitialData`) deployed so demo data is never auto-seeded into production.
+> - **Local / Container Sandbox:** When external Atlas credentials are unavailable or not IP-whitelisted inside local/container test runners, the backend falls back in non-production (`NODE_ENV !== 'production'`) to embedded `MongoMemoryServer` (`persistent: false`, `SIMULATED_SANDBOX_FALLBACK`).
+> - **Simulation Boundary:** All wallet rewards, payouts, withdrawals, and analytics are strictly **`SIMULATED_DEMO_DATA`**. **Real payment integrations and actual VELOOP production data remain NOT IMPLEMENTED / NOT CONNECTED.**
 
 ---
 
@@ -19,11 +22,11 @@ A full-stack MERN (MongoDB, Express.js, React 19, Node.js + TypeScript) fintech 
     - `ReferralService`: unique referral code generation, invite tracking, pre-validated signup attribution, strict self-referral & duplicate-attribution blocking, and zero auto-credited VEs payouts until VELOOP approves reward rules (`rewardRuleStatus: 'PENDING_BUSINESS_RULE'`).
     - `AnalyticsService`: UTC-normalized date filtering, `COMPLETED`-status gating, `ves` vs all-currency count separation, 28 validated schema-backed KPIs (including `KPI-18, 19, 25, 28, 30, 31, 33, 34, 45`), and conflict hygiene scanning.
   - **Middleware (`/server/middleware`)**: JWT bearer verification (`authenticateToken`, enforcing `JWT_SECRET` in `NODE_ENV=production` with ephemeral `randomBytes(32)` fallback in dev/test), RBAC (`requireAdmin`), origin-checked CORS (`CORS_ORIGIN` / `APP_URL`), proxy-aware IP rate limiting (`rateLimiter`), HTTP security headers (`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, disabled `X-Powered-By`), strict string/object input validation blocking `$`-prefixed operators, and bounded request payloads (`100kb`).
-- **Automated Testing (`/test`)**:
-  - `npm test` (`tsx test/runTests.ts`): 23-case core suite (`TC-01`–`TC-23`)
-  - `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`): 6-case withdrawal concurrency & state-transition suite (`WS-01`–`WS-06`)
-  - `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`): 6-case KPI accuracy & UTC boundary suite (`KPI-TEST-01`–`KPI-TEST-06`)
-  - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): 8-case referral, payout sandbox provider, DB env precedence/health & security hardening suite (`PH-01`–`PH-08`)
+- **Automated Testing (`/test`) — Latest Verified: `43 PASS · 0 FAIL · 1 NOT_TESTABLE`**:
+  - `npm test` (`tsx test/runTests.ts`): 23-case core suite (`TC-01`–`TC-23` -> `22 PASS`, `1 NOT_TESTABLE` (`TC-23` inside container))
+  - `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`): 6-case withdrawal concurrency & state-transition suite (`WS-01`–`WS-06` -> `6 PASS`)
+  - `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`): 6-case KPI accuracy & UTC boundary suite (`KPI-TEST-01`–`KPI-TEST-06` -> `6 PASS`)
+  - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): 9-case referral, payout sandbox provider, DB env precedence/health, security hardening & `NODE_ENV=production` seeding guard suite (`PH-01`–`PH-09` -> `9 PASS`)
 
 ### Database & Embedded Storage Behavior (MongoDB, Mongoose & `MongoMemoryServer`)
 
@@ -90,15 +93,15 @@ See [`Database_design.md`](./Database_design.md) and [`Wallet_Withdrawal_Securit
 - **Demo Admin**: `admin@veloop.test` / `AdminSecure123!`
 
 ### Production Persistence & Render Deployment (MongoDB Atlas)
-To switch a deployed Render service from embedded non-persistent `MongoMemoryServer` to persistent MongoDB Atlas storage:
-1. Create a MongoDB Atlas cluster (M0+ for staging or M10+ with backups/VPC peering for production) and create a dedicated database user with read/write privileges on `veloop_rewards`.
+The hosted Render deployment is verified connected to **MongoDB Atlas** (`healthy`, `connected: true`, `persistent: true`) with existing Atlas `SIMULATED_DEMO_DATA` records preserved and the `NODE_ENV=production` demo-seeding guard active. To replicate or maintain deployment:
+1. Provision a MongoDB Atlas cluster and database user with read/write privileges on `veloop`.
 2. In **MongoDB Atlas -> Network Access**, allowlist Render's outbound static IPs (or establish Private Link / VPC peering).
 3. In **Render -> Service -> Environment**, configure:
    - `NODE_ENV=production`
-   - `MONGODB_URI=mongodb+srv://<db_user>:<db_password>@<cluster-host>/veloop_rewards?retryWrites=true&w=majority`
+   - `MONGODB_URI=mongodb+srv://<db_user>:<db_password>@<cluster-host>/<db_name>?retryWrites=true&w=majority` (avoid leaving a duplicate stale `MONGODB_URL`)
    - `JWT_SECRET=<cryptographically-random-string-at-least-32-chars>`
    - `APP_URL=https://veloop-rewards-fpii.onrender.com` (plus `CORS_ORIGIN` if an external frontend domain is used)
-4. Redeploy and verify `GET /api/health` returns `database.mode: "atlas"`, `database.persistent: true`, and `database.pingOk: true`.
+4. Verify `GET /api/health` returns `database.mode: "atlas"`, `database.connected: true`, `database.persistent: true`, and `database.pingOk: true`. Note that real payment integrations and actual VELOOP production data feeds remain **NOT IMPLEMENTED / NOT CONNECTED**.
 
 ---
 
@@ -107,10 +110,13 @@ To switch a deployed Render service from embedded non-persistent `MongoMemorySer
 | Deliverable | Description |
 | :--- | :--- |
 | `README.md` | Project overview, setup instructions, architecture, and deliverables index |
+| `FINAL_PROJECT_AUDIT.md` | Comprehensive audit of features, test suites (`43 PASS`), DB/Render status, risks, KPIs & readiness |
 | `Wallet_Withdrawal_Security.md` | Security audit of wallet integrity, withdrawal state transitions, and hardening controls |
-| `TEST_EVIDENCE_REPORT.md` | Genuine automated test execution evidence, PASS/FAIL/NOT_TESTABLE counts, and build/lint results |
-| `Database_design.md` | MongoDB schemas, indexes, currency isolation rules, and Conflicting User Records strategy |
+| `TEST_EVIDENCE_REPORT.md` | Genuine automated test execution evidence (`43 PASS, 0 FAIL, 1 NOT_TESTABLE`) and build/lint results |
+| `Test_Execution_Report.md` | Historical `2026-11-19` `npm test` snapshot preserved with superseding status notice |
+| `Test_cases.md` | 23-case core test specification (`TC-01`–`TC-23`) |
+| `Database_design.md` | MongoDB schemas (`7` collections), indexes, seeding guard, and Conflicting User Records strategy |
 | `ER_Relationship_Validation.md` | Entity-Relationship audit (`7` collections), PK/FK checks, and remaining roadmap items |
 | `KPI_Validation_Report.md` | Validation audit of all 46 KPIs (`28 Validated`, `12 Needs Business Confirmation`, `6 Not Testable`) |
-| `Analytics_Specification.md` | Wallet, Rewards, Withdrawal, and Referral analytics separating simulated vs missing production data |
-| `Production_Integration_Roadmap.md` | Phased roadmap from current sandbox to live VELOOP production integration |
+| `Analytics_Specification.md` | Wallet, Rewards, Withdrawal, and Referral analytics separating `SIMULATED_DEMO_DATA` vs missing production data |
+| `Production_Integration_Roadmap.md` | Phased roadmap from current `SIMULATED_DEMO_DATA` sandbox to live VELOOP production integration |

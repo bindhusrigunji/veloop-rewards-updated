@@ -1,7 +1,8 @@
 # VELoop Rewards – Test Cases Specification (23 Automated Cases)
 
-**Test Runner:** `tsx test/runTests.ts` (`npm test`)  
-**Target Stack:** Express HTTP API (`createApp()`) + Mongoose + MongoDB (`MongoMemoryServer` fallback when external Atlas URI is unavailable)
+**Test Runner:** `tsx test/runTests.ts` (`npm test`), complemented by `npm run test:security`, `npm run test:kpi`, and `npm run test:hardening`  
+**Target Stack:** Express HTTP API (`createApp()`) + Mongoose + MongoDB (`MongoMemoryServer` fallback in local/container dev & test; Atlas persistent DB in production)  
+**Latest Verified Status:** `43 PASS · 0 FAIL · 1 NOT_TESTABLE` (`TC-23` remains `NOT_TESTABLE` inside local/container runner; externally, Render deployment is verified connected to MongoDB Atlas with `connected=true`, `persistent=true`, existing Atlas demo records preserved, and `NODE_ENV=production` seeding guard active). All wallet rewards, payouts, withdrawals, and analytics are `SIMULATED_DEMO_DATA`; real payment integrations and actual VELOOP production data remain **NOT IMPLEMENTED / NOT CONNECTED**.
 
 ---
 
@@ -27,8 +28,8 @@
 | **TC-16** | Withdrawals & Admin | Approve pending withdrawal via `PATCH /api/admin/withdrawals/:id/approve` | Pending withdrawal exists; Admin JWT | HTTP 200; status updates to `APPROVED`, `processedAt` set, `reviewNote` persisted, `AuditLog` recorded |
 | **TC-17** | Withdrawals & Admin | Reject pending withdrawal via `PATCH /api/admin/withdrawals/:id/reject` with automatic refund | Pending withdrawal (`3000 ves` from `4000 ves`); Admin JWT | HTTP 200; status updates to `REJECTED`, `4000 ves` restored, `REFUND` credit ledger entry created |
 | **TC-18** | Referrals | Record `REFERRAL` reward credit and reflect totals in `GET /api/admin/analytics` | Seeded + new `REFERRAL` credit transactions | Analytics returns aggregated `totalReferralVesAwarded >= 6500` and transaction count |
-| **TC-19** | Referrals | Compute Referral Invite-to-Signup Conversion Rate KPI | Current schema inspection | **NOT TESTABLE**: Requires external/missing `Referral` invite tracking table (`inviteSentAt`, `refereeId`, `convertedAt`) |
-| **TC-20** | KPIs & Analytics | Verify `GET /api/admin/analytics` aggregations and simulated vs production separation flag | Admin JWT; seeded ledger & withdrawals | HTTP 200 with KPIs, withdrawal stats, daily trends, source breakdown, and `dataOrigin.productionDataConnected === false` |
+| **TC-19** | Referrals | Compute Referral Invite-to-Signup Conversion Rate KPI | `Referral` schema, `ReferralService`, invite + referral signup records | **PASS**: Computes `conversionRatePct` accurately from `Referral` documents while keeping automated VEs payouts at `0` (`rewardRuleStatus: 'PENDING_BUSINESS_RULE'`) |
+| **TC-20** | KPIs & Analytics | Verify `GET /api/admin/analytics` aggregations and simulated vs production separation flag | Admin JWT; seeded ledger & withdrawals | HTTP 200 with KPIs, withdrawal stats, daily trends, source breakdown, and `dataOrigin.productionDataConnected === false` (`SIMULATED_DEMO_DATA`) |
 | **TC-21** | Database & ER | Validate ER referential integrity across `User`, `Wallet`, `WalletTransaction`, `Withdrawal`, `PayoutOption` | Seeded demo records exist | All child foreign identifiers (`userId`, `optionId`) resolve to valid parent documents |
 | **TC-22** | Database & ER | Verify admin manual adjustment via `POST /api/admin/wallet/credit` writes immutable `AuditLog` | Admin JWT; target user exists | HTTP 200; target wallet balance updated; `AuditLog` created with `action='ADMIN_WALLET_CREDIT'` |
-| **TC-23** | Production Integration | Verify live connection to external VELOOP production MongoDB Atlas cluster | `MONGODB_URL` / `MONGODB_URI` configured and whitelisted | **NOT TESTABLE** in isolated sandbox unless external Atlas URI is provided and IP-whitelisted (connects via embedded fallback) |
+| **TC-23** | Production Integration | Verify live connection to external VELOOP production MongoDB Atlas cluster | `MONGODB_URI` / `MONGODB_URL` configured and whitelisted | **NOT TESTABLE** inside isolated local/container runner (runs on embedded fallback); **Verified externally on Render** (`healthy`, `connected=true`, `persistent=true`, existing demo data preserved; `PH-09` verifies `NODE_ENV=production` seeding guard) |

@@ -3,8 +3,8 @@
 **Prepared For:** Technical & Milestone Verification  
 **Verification Date (UTC):** `2026-11-23` (`06:33:06Z` – `06:35:18Z`)  
 **Runtime Environment:** Node.js `v22.23.2` · npm `10.9.8` · Linux Sandbox Container (`MongoMemoryServer ^11.3.0`, `Mongoose ^9.12.1`, `Express ^4.21.2`)  
-**Data Classification:** Simulated / Seeded Sandbox Test Data (`MONGODB_URL` / `MONGODB_URI` not configured; `productionDataConnected: false`)  
-**Scope:** Automated execution across core integration, withdrawal state-machine security, KPI validation (including KPI-34 replay telemetry), platform hardening (referral tracking, payout sandbox provider, DB health checks, input/NoSQL operator validation, non-wildcard CORS), dependency security audit, TypeScript static checking, and Vite production bundling.
+**Data Classification:** `SIMULATED_DEMO_DATA` (Local container tests run on embedded `MongoMemoryServer` with `productionDataConnected: false`; external Render deployment is verified connected to MongoDB Atlas with `connected=true`, `persistent=true`, preserving seeded `SIMULATED_DEMO_DATA` records; real payment integrations and actual VELOOP production data remain **NOT IMPLEMENTED / NOT CONNECTED**)  
+**Scope:** Automated execution across core integration, withdrawal state-machine security, KPI validation (including KPI-34 replay telemetry), platform hardening (referral tracking, payout sandbox provider, DB health checks, input/NoSQL operator validation, non-wildcard CORS, and `NODE_ENV=production` demo-seeding guard), dependency security audit, TypeScript static checking, and Vite production bundling.
 
 ---
 
@@ -12,16 +12,17 @@
 
 | Verification Command | Purpose | Result | Details |
 | :--- | :--- | :--- | :--- |
-| `npm test` (`tsx test/runTests.ts`) | Primary 23-case core suite | **22 PASS · 0 FAIL · 1 NOT_TESTABLE** | Execution window: `2026-11-23T06:35:17.599Z` – `2026-11-23T06:35:18.512Z` (`TC-19` Referral Conversion KPI **PASS**; `TC-23` External Atlas DB remains **NOT_TESTABLE**) |
-| `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`) | Withdrawal state-machine & race condition suite | **6 PASS · 0 FAIL** | Covers `WS-01`–`WS-06` (`320ms` combined suite test duration) |
+| `npm test` (`tsx test/runTests.ts`) | Primary 23-case core suite | **22 PASS · 0 FAIL · 1 NOT_TESTABLE** | `TC-01`–`TC-22` PASS (including `TC-19` Referral Conversion KPI); `TC-23` External Atlas DB remains **NOT_TESTABLE** inside isolated local/container test environment |
+| `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`) | Withdrawal state-machine & race condition suite | **6 PASS · 0 FAIL** | Covers `WS-01`–`WS-06` (`333ms` combined suite duration) |
 | `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`) | Schema-backed KPI & analytics accuracy suite | **6 PASS · 0 FAIL** | Covers `KPI-TEST-01`–`KPI-TEST-06` (including `duplicateIdempotencyBlockedCount`) |
-| `npm run test:hardening` (`tsx test/platformHardeningTests.ts`) | Referral attribution, payout sandbox, DB health & security suite | **8 PASS · 0 FAIL** | Covers `PH-01`–`PH-08` (`PH-08` verifies `MONGODB_URI` precedence over `MONGODB_URL`, special-character preservation, unencoded-@ masking, and production `503` failure reporting without embedded fallback) |
-| `bun audit` (`v1.4.4`) | Lockfile dependency vulnerability check | **PASS (0 vulnerabilities)** | Checked `324 packages` cleanly |
+| `npm run test:hardening` (`tsx test/platformHardeningTests.ts`) | Referral attribution, payout sandbox, DB health, seed guard & security suite | **9 PASS · 0 FAIL** | Covers `PH-01`–`PH-09` (`PH-08`: `MONGODB_URI` precedence & production `503` failure reporting; `PH-09`: `NODE_ENV=production` blocks demo seeding while preserving dev/test seeding) |
+| `bun audit` (`v1.4.4`) | Lockfile dependency vulnerability check | **PASS (0 vulnerabilities)** | Checked `324 packages` cleanly (`2026-11-23T06:33Z`) |
 | `npm run lint` (`tsc --noEmit`) | Strict TypeScript static type check | **PASS (0 errors)** | Clean compilation across backend, tests, and React frontend |
-| `npm run build` (`vite build`) | Production client bundle verification | **PASS (`built in 638ms`)** | `dist/index.html` (`0.95 kB`), `dist/assets/index-5EqRt4vn.css` (`54.09 kB`), `dist/assets/index-BnV3uSxQ.js` (`686.62 kB`) |
+| `npm run build` (`vite build`) | Production client bundle verification | **PASS** | Vite production bundle compiles cleanly (`dist/`) |
+| Render + MongoDB Atlas Deployment | External hosted staging/production runtime check | **Verified Healthy (External)** | Render deployment successful; Atlas connection reports `healthy`, `connected=true`, `persistent=true`, with existing Atlas demo records preserved and production seed guard active; stored wallet rewards, payouts, withdrawals, and analytics remain `SIMULATED_DEMO_DATA` |
 | Browser / UI E2E Tests | Headless browser DOM & visual click tests | **NOT TESTABLE** | No Chromium/Chrome binary or Playwright/Puppeteer runner is installed in this sandbox container; React UI verified via source inspection, `tsc --noEmit`, `vite build`, and live Express smoke checks |
 
-**Aggregate Automated Assertions:** `42 PASS` (`22 + 6 + 6 + 8`), `0 FAIL`, `1 NOT_TESTABLE` (`TC-23`), plus Browser E2E `NOT TESTABLE` in this container.
+**Aggregate Automated Assertions:** `43 PASS` (`22 + 6 + 6 + 9`), `0 FAIL`, `1 NOT_TESTABLE` (`TC-23` in local/container runner), plus Browser E2E `NOT TESTABLE` in this container.
 
 ---
 
@@ -76,27 +77,29 @@ Every passing case below executed against an in-process Express server bound to 
 - `✓ [KPI-TEST-05]` Enforce symmetrical UTC `00:00:00.000Z` to `23:59:59.999Z` boundaries for `startDate` and `endDate` $\rightarrow$ **PASS** (`18ms`)
 - `✓ [KPI-TEST-06]` Return safe zero values without `NaN` or `Infinity` on empty collections (HTTP + `AnalyticsService`) $\rightarrow$ **PASS** (`46ms`)
 
-### 3.3 Referral, Payout Sandbox, DB & Security Hardening Suite (`npm run test:hardening`)
-- `✓ [PH-01]` Assign unique `referralCode` at registration, validate publicly, and track referral invites $\rightarrow$ **PASS** (`139ms`)
-- `✓ [PH-02]` Block self-referral invites, self-referral attribution, and invalid referral codes $\rightarrow$ **PASS** (`17ms`)
-- `✓ [PH-03]` Attribute referred signup with `rewardRuleStatus=PENDING_BUSINESS_RULE` (`0` auto VEs), prevent duplicates, and expose via admin API $\rightarrow$ **PASS** (`149ms`)
-- `✓ [PH-04]` Snapshot `Withdrawal.payoutCurrency`, record `SandboxPaymentProvider` reference on approve, serialize concurrent duplicate `idempotencyKey`, and track `KPI-34` (`duplicateIdempotencyBlockedCount`) $\rightarrow$ **PASS** (`55ms`)
-- `✓ [PH-05]` Enforce mass-assignment blocking, currency allowlist, finite bounds, pagination clamping, ReDoS escape, and security headers $\rightarrow$ **PASS** (`26ms`)
-- `✓ [PH-06]` Report live DB ping, persistent/sandbox classification in `/api/health`, and mask URI secrets safely $\rightarrow$ **PASS** (`4ms`)
-- `✓ [PH-07]` Block NoSQL operator objects across auth/query/admin routes, handle missing resources, and enforce non-wildcard CORS $\rightarrow$ **PASS** (`37ms`)
-- `✓ [PH-08]` Prioritize `MONGODB_URI` over `MONGODB_URL`, preserve special characters unchanged, mask unencoded `@` passwords, and report `503` Atlas failure in production without embedded fallback $\rightarrow$ **PASS** (`5024ms`)
+### 3.3 Referral, Payout Sandbox, DB, Seed Guard & Security Hardening Suite (`npm run test:hardening`)
+- `✓ [PH-01]` Assign unique `referralCode` at registration, validate publicly, and track referral invites $\rightarrow$ **PASS** (`128ms` latest re-run)
+- `✓ [PH-02]` Block self-referral invites, self-referral attribution, and invalid referral codes $\rightarrow$ **PASS** (`15ms` latest re-run)
+- `✓ [PH-03]` Attribute referred signup with `rewardRuleStatus=PENDING_BUSINESS_RULE` (`0` auto VEs), prevent duplicates, and expose via admin API $\rightarrow$ **PASS** (`132ms` latest re-run)
+- `✓ [PH-04]` Snapshot `Withdrawal.payoutCurrency`, record `SandboxPaymentProvider` reference on approve, serialize concurrent duplicate `idempotencyKey`, and track `KPI-34` (`duplicateIdempotencyBlockedCount`) $\rightarrow$ **PASS** (`45ms` latest re-run)
+- `✓ [PH-05]` Enforce mass-assignment blocking, currency allowlist, finite bounds, pagination clamping, ReDoS escape, and security headers $\rightarrow$ **PASS** (`23ms` latest re-run)
+- `✓ [PH-06]` Report live DB ping, persistent/sandbox classification in `/api/health`, and mask URI secrets safely $\rightarrow$ **PASS** (`5ms` latest re-run)
+- `✓ [PH-07]` Block NoSQL operator objects across auth/query/admin routes, handle missing resources, and enforce non-wildcard CORS $\rightarrow$ **PASS** (`33ms` latest re-run)
+- `✓ [PH-08]` Prioritize `MONGODB_URI` over `MONGODB_URL`, preserve special characters unchanged, mask unencoded `@` passwords, and report `503` Atlas failure in production without embedded fallback $\rightarrow$ **PASS** (`5023ms` latest re-run)
+- `✓ [PH-09]` Block automatic demo seeding in `NODE_ENV=production` (`0` rows created across all 7 collections via `seedInitialData` & `seedIfAllowed`) and preserve development/test seeding behavior $\rightarrow$ **PASS** (`997ms` latest re-run)
 
 ---
 
 ## 4. Detailed Analysis of `NOT_TESTABLE` Items (`TC-23` & Browser E2E)
 
 ### 4.1 `TC-23` — Verify Live Connection to External VELOOP Production MongoDB Atlas Cluster
-- **Status:** `NOT_TESTABLE` (`2026-11-23T06:35:18.512Z`, `0ms`)
-- **Observed Output:** `NOT TESTABLE: Running in embedded mode (External MONGODB_URL/MONGODB_URI not configured or IP not whitelisted in sandbox container).`
-- **Why It Cannot Be Tested Currently:**
-  1. Neither `MONGODB_URL` nor `MONGODB_URI` is set in this sandbox container (`MONGODB_URL / MONGODB_URI configured: false`).
-  2. Ephemeral preview/build containers use dynamic outbound IPs that cannot satisfy MongoDB Atlas IP Access Lists or private VPC peering, and production credentials must never be committed to repository files.
-- **How to Verify Outside Sandbox:** Configure `MONGODB_URI`, `NODE_ENV=production`, and `JWT_SECRET` in Render/staging environment variables whose outbound IPs are allowlisted on your MongoDB Atlas cluster, then inspect `GET /api/health` (`database.mode === 'atlas'`, `database.persistent === true`, `database.pingOk === true`).
+- **Status inside Local/Container Test Environment:** `NOT_TESTABLE` (`2026-11-23T08:23:44.705Z`, `0ms` latest run)
+- **Observed Container Output:** `NOT TESTABLE: Running in embedded mode (External MONGODB_URL/MONGODB_URI not configured or IP not whitelisted in sandbox container).`
+- **Why It Cannot Be Tested Inside the Local/Container Runner:**
+  1. Ephemeral AI Studio/sandbox containers use dynamic outbound IPs that are not allowlisted on MongoDB Atlas Network Access (`IP_ALLOWLIST_OR_TIMEOUT`), so `connectDB()` falls back to embedded `MongoMemoryServer` when running `npm test` inside the container.
+- **External Hosted Render Deployment Verification (Confirmed):**
+  - Outside the container, the hosted Render service has been successfully deployed with `MONGODB_URI` and Atlas IP allowlisting, reporting MongoDB Atlas **healthy (`connected=true`, `persistent=true`)**, preserving existing Atlas demo data (`SIMULATED_DEMO_DATA`), and enforcing the `NODE_ENV=production` demo-seeding guard (`PH-09`).
+  - **Important Simulation Notice:** All wallet rewards, payouts, withdrawals, and analytics on both sandbox and Atlas remain **`SIMULATED_DEMO_DATA`**. Real payment integrations (`RazorpayX`/`Cashfree`/`PayPal`) and actual VELOOP production data feeds remain **NOT IMPLEMENTED / NOT CONNECTED**.
 
 ### 4.2 Browser / UI E2E Execution
 - **Status:** `NOT TESTABLE` in this container.

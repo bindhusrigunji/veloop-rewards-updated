@@ -1,10 +1,15 @@
-# VELoop Rewards – Test Execution Report
+# VELoop Rewards – Test Execution Report *(Historical `2026-11-19` Baseline)*
 
-**Execution Command:** `npm test` (`tsx test/runTests.ts`)  
+> **Historical Record & Superseding Baseline Notice:** This document preserves the original `2026-11-19T10:19:40Z` execution snapshot of `npm test` (`21 PASS, 0 FAIL, 2 NOT_TESTABLE`, before `Referral` / `TC-19`, security, KPI, and hardening suites were added). **Do not treat those `2026-11-19` counts as the current state.**  
+> **Current Verified State (see `/TEST_EVIDENCE_REPORT.md` & `/FINAL_PROJECT_AUDIT.md`):**
+> - **Automated Suites (Local/Container):** **`43 PASS · 0 FAIL · 1 NOT_TESTABLE`** (`npm test`: `22 PASS`, `TC-19` now **PASS**, `TC-23` remains `NOT_TESTABLE` inside container; `test:security`: `6 PASS`; `test:kpi`: `6 PASS`; `test:hardening`: `9 PASS` including `PH-09` production seed guard), plus TypeScript (`PASS`) and Vite build (`PASS`).
+> - **External Render + MongoDB Atlas:** Render deployment succeeded with Atlas `healthy`, `connected=true`, `persistent=true`, existing Atlas demo data preserved, and `NODE_ENV=production` seeding guard deployed. All stored wallet rewards, payouts, withdrawals, and analytics remain **`SIMULATED_DEMO_DATA`**; real payment integrations and actual VELOOP production data remain **NOT IMPLEMENTED / NOT CONNECTED**.
+
+**Historical Execution Command:** `npm test` (`tsx test/runTests.ts`)  
 **Test Suite Source:** `/test/runTests.ts` (mapped to `/Test_cases.md`)  
-**Execution Window (UTC):** `2026-11-19T10:19:40.182Z` – `2026-11-19T10:19:40.907Z`  
-**Environment:** Embedded `MongoMemoryServer` (`^11.3.0`, `dbName: 'veloop_rewards'`, `MONGODB_URL / MONGODB_URI configured: false`, `Selected MongoDB variable: NONE`), Express + Mongoose (`^9.12.1`), ephemeral HTTP server on `127.0.0.1`  
-**Data Classification:** Simulated / Seeded Sandbox Test Data
+**Historical Execution Window (UTC):** `2026-11-19T10:19:40.182Z` – `2026-11-19T10:19:40.907Z`  
+**Historical Environment:** Embedded `MongoMemoryServer` (`^11.3.0`, `dbName: 'veloop_rewards'`, `MONGODB_URL / MONGODB_URI configured: false`, `Selected MongoDB variable: NONE`), Express + Mongoose (`^9.12.1`), ephemeral HTTP server on `127.0.0.1`  
+**Data Classification:** `SIMULATED_DEMO_DATA` (Simulated / Seeded Sandbox Test Data)
 
 ---
 

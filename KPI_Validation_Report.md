@@ -485,7 +485,7 @@
     - **Date Range & Filters:** `startDate`–`endDate` on `Withdrawal.requestedAt`.
     - **Simulated Demo Sample:** `1 approved`, `0 rejected` $\rightarrow$ `(1 / 1) * 100` = **`100.0%`**.
     - **Implementation & Testability:** **Implemented (`kpis.withdrawalApprovalRatePct`) & Testable**; classification remains **Needs Business Confirmation**.
-    - **Validation & Limitations:** Because `adminRoutes.ts` line 417 adds `CANCELLED` withdrawals to `rejectedCount`, user cancellations dilute the approval rate unless separated.
+    - **Validation & Limitations:** Because `/server/services/analyticsService.ts` adds `CANCELLED` withdrawals to `rejectedCount`, user cancellations dilute the approval rate unless separated.
 
 37. **KPI-40 — Total Cash Disbursed by Currency (INR/USD)** *(Stubbed Pending Stakeholder Consolidation Rules)*
     - **Definition:** Total approved fiat disbursement obligation grouped by payout currency (`INR`, `USD`).
@@ -535,14 +535,15 @@
   - **Stubbed at `0` (`1` KPI):** `KPI-40` (`totalPayoutValueINR` and `totalPayoutValueUSD` remain `0` pending VELOOP Finance currency consolidation rules; `Withdrawal.payoutCurrency` snapshot is now stored).
   - **Unimplemented Pending Stakeholder Definitions (`8` KPIs):** `KPI-05`, `KPI-09`, `KPI-16`, `KPI-17`, `KPI-20`, `KPI-26`, `KPI-32`, `KPI-41`.
 - **Not Testable (`6` KPIs — Missing Telemetry / External Feeds):** `KPI-06`, `07`, `08`, `10`, `27`, `46`.
-- **Executed Automated Verification Evidence (Sandbox `MongoMemoryServer`):**
-  - `npm test` (`tsx test/runTests.ts`): **`TOTAL: 23 | PASS: 22 | FAIL: 0 | NOT TESTABLE: 1`** (`TC-19` now `PASS`; `TC-23` remains `NOT_TESTABLE`).
+- **Executed Automated Verification Evidence (Local/Container `MongoMemoryServer` Runner — **`43 PASS | 0 FAIL | 1 NOT_TESTABLE`**):**
+  - `npm test` (`tsx test/runTests.ts`): **`TOTAL: 23 | PASS: 22 | FAIL: 0 | NOT_TESTABLE: 1`** (`TC-19` `PASS`; `TC-23` `NOT_TESTABLE` inside container).
   - `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`): **`TOTAL: 6 | PASS: 6 | FAIL: 0`**.
   - `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`): **`TOTAL: 6 | PASS: 6 | FAIL: 0`**.
-  - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): **`TOTAL: 7 | PASS: 7 | FAIL: 0`**.
+  - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): **`TOTAL: 9 | PASS: 9 | FAIL: 0`** (`PH-01`–`PH-09`, including `NODE_ENV=production` seeding guard).
   - `npm run lint` (`tsc --noEmit`) & `npm run build` (`vite build`): both completed with exit code `0`.
-- **Remaining Limitations:**
+- **Hosted Deployment & Remaining Limitations:**
+  - Hosted Render + MongoDB Atlas connection is verified healthy (`connected: true`, `persistent: true`) preserving `SIMULATED_DEMO_DATA` with `NODE_ENV=production` auto-seeding disabled; however, all wallet, payout, withdrawal, and analytics metrics remain strictly **`SIMULATED_DEMO_DATA`**.
+  - Real payment integrations and actual VELOOP production data feeds (`SessionLogs`, `TaskEvents`, `FeatureEvents`, `AdRevenue`) remain **NOT IMPLEMENTED / NOT CONNECTED**.
   - `GET /api/admin/analytics` loads collections into Node memory via `.lean()` rather than native MongoDB `$group` aggregation pipelines.
   - `withdrawalStats.rejectedCount` / `rejectedVes` (`KPI-38`, `KPI-39`) continue to group `CANCELLED` alongside `REJECTED` pending stakeholder confirmation.
-  - Sandbox metrics strictly represent `SIMULATED_DEMO_DATA`; production VELOOP database and missing telemetry collections remain disconnected and unimplemented.
 

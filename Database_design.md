@@ -1,64 +1,59 @@
 # VELoop Rewards – Database Design, MongoDB Architecture & Conflicting User Records Strategy
 
-> **Scope Note:** All technical statements in this document are verified directly against `/server/db.ts`, `/server.ts`, `/server/models/*.ts`, `/server/services/*.ts`, `/server/seed/seedData.ts`, and `/server/routes/adminRoutes.ts`. Embedded sandbox storage is active by default when an external Atlas cluster is not connected; live production integration is **not** yet active.
+> **Scope Note:** All technical statements in this document are verified directly against `/server/db.ts`, `/server.ts`, `/server/models/*.ts`, `/server/services/*.ts`, `/server/seed/seedData.ts`, and `/server/routes/adminRoutes.ts`. On the hosted Render deployment, MongoDB Atlas is connected and healthy (`connected=true`, `persistent=true`) with existing **`SIMULATED_DEMO_DATA`** preserved and the **`NODE_ENV=production` automatic demo-seeding guard** active. Inside local/container test runners without Atlas IP allowlist access, `MongoMemoryServer` fallback runs in non-production. **Real payment integrations and actual VELOOP production user/ad/session data remain NOT IMPLEMENTED / NOT CONNECTED.**
 
 ---
 
 ## 1. MongoDB, Mongoose & Embedded Database Architecture
 
 ### 1.1 What MongoDB Is
-MongoDB is a **NoSQL, document-oriented database** that stores application records as flexible BSON/JSON-like documents grouped into collections rather than rigid SQL tables with database-enforced foreign keys. In VELoop Rewards, MongoDB stores six core collections: `users`, `wallets`, `wallettransactions`, `withdrawals`, `payoutoptions`, and `auditlogs`.
+MongoDB is a **NoSQL, document-oriented database** that stores application records as flexible BSON/JSON-like documents grouped into collections rather than rigid SQL tables with database-enforced foreign keys. In VELoop Rewards, MongoDB stores **seven core collections**: `users`, `wallets`, `wallettransactions`, `withdrawals`, `payoutoptions`, `auditlogs`, and `referrals`.
 
 ### 1.2 What Mongoose Does in This Project
 The backend uses **Mongoose (`^9.12.1`)** as its Object Data Modeling (ODM) layer between Express/TypeScript services and MongoDB:
-- **Schema & Data Validation (`/server/models/*.ts`):** Enforces field types, required attributes, enum values (e.g., `role`, `accountStatus`, `currency`, `type`, `status`), numeric lower bounds (`min: 0`, `min: 1`), string normalization (`email: { lowercase: true, trim: true }`), and automatic lifecycle timestamps (`createdAt`, `updatedAt`).
-- **Indexing:** Defines unique indexes on business keys (`userId`, `email`, `transactionId`, `withdrawalId`, `optionId`) and compound query indexes (`{ userId: 1, createdAt: -1 }` on transactions; `{ userId: 1, requestedAt: -1 }` on withdrawals).
+- **Schema & Data Validation (`/server/models/*.ts`):** Enforces field types, required attributes, enum values (e.g., `role`, `accountStatus`, `currency`, `type`, `status`, `providerMode`), numeric lower bounds (`min: 0`, `min: 1`), string normalization (`email: { lowercase: true, trim: true }`), and automatic lifecycle timestamps (`createdAt`, `updatedAt`).
+- **Indexing:** Defines unique indexes on business keys (`userId`, `email`, `referralCode`, `transactionId`, `withdrawalId`, `optionId`, `referralId`), compound query indexes (`{ userId: 1, createdAt: -1 }` on transactions; `{ userId: 1, requestedAt: -1 }` on withdrawals), and partial unique indexes (`{ userId: 1, idempotencyKey: 1 }` on `withdrawals`; `refereeUserId` and active `refereeEmail` on `referrals`).
 - **Atomic Single-Document Operations (`/server/services/walletService.ts`):** Uses `Wallet.findOneAndUpdate({ userId, [currency]: { $gte: amount } }, { $inc: { [currency]: -amount } }, { returnDocument: 'after' })` so balance sufficiency checks and balance deductions occur atomically on a single `Wallet` document.
 
 ### 1.3 How `MongoMemoryServer` Is Used
-The project includes **`mongodb-memory-server` (`^11.3.0`)** in `/server/db.ts` to run an embedded, in-memory `mongod` engine (`dbName: 'veloop_rewards'`) inside the Node.js runtime:
-- **Zero-Setup Sandbox Runtime:** Allows the full Express + Mongoose + React stack to boot immediately for internship evaluation and local development even without external MongoDB credentials or network access.
-- **Demo Seeding (`/server/seed/seedData.ts`):** After `connectDB()` establishes a connection, `server.ts` calls `seedInitialData()`. When `User.countDocuments() === 0`, it seeds demo users (`demo@veloop.test`, `admin@veloop.test`), starter wallet balances, 10 ledger transactions, 1 historical approved withdrawal, 11 payout options, and 1 system bootstrap `AuditLog`.
-- **Automated Testing (`/test/runTests.ts`):** The 23-case automated test suite (`npm test`) runs directly against `MongoMemoryServer` via `connectDB()` for fast, isolated, reproducible verification.
+The project includes **`mongodb-memory-server` (`^11.3.0`)** in `/server/db.ts` to run an embedded, in-memory `mongod` engine (`dbName: 'veloop_rewards'`) inside non-production Node.js runtimes (`NODE_ENV !== 'production'`):
+- **Zero-Setup Dev/Test Sandbox Runtime:** Allows the Express + Mongoose + React stack to boot locally or in isolated containers without Atlas IP allowlist access.
+- **Guarded Demo Seeding (`/server/seed/seedData.ts` & `/server.ts`):** `server.ts` calls `seedIfAllowed({ dbConnected, env })`. Both `seedIfAllowed()` and `seedInitialData()` strictly check `isProductionEnvironment(env)` (`NODE_ENV=production`) and immediately refuse to auto-seed in production (`SKIPPED_PRODUCTION_ENV`). In `development` / `test` (`NODE_ENV !== 'production'`), when `User.countDocuments() === 0`, it seeds `2` demo users (`demo@veloop.test`, `admin@veloop.test`), `1` demo wallet, `10` ledger transactions, `1` historical approved withdrawal, `1` seeded referral invite, `11` payout options, and `1` system bootstrap `AuditLog`.
+- **Automated Testing (`/test/*.ts`):** All 43 passing automated test assertions (`npm test`, `test:security`, `test:kpi`, `test:hardening`) run deterministically against `MongoMemoryServer` (`TC-23` External Atlas test remains `NOT_TESTABLE` inside the local/container runner, while `PH-09` specifically verifies that `NODE_ENV=production` blocks demo seeding across all 7 collections).
 
 ### 1.4 When the Application Uses an External MongoDB Connection
-In `/server/db.ts` (`connectDB()`), the server inspects `process.env.MONGODB_URL || process.env.MONGODB_URI` (prioritizing `MONGODB_URL` if both are set). It attempts an external MongoDB / Atlas connection **only** when all three conditions hold:
-1. `MONGODB_URL` or `MONGODB_URI` is present and non-empty after trimming.
+In `/server/db.ts` (`resolveMongoEnvConfig` & `connectDB()`), the server prioritizes canonical `process.env.MONGODB_URI` first and falls back to `process.env.MONGODB_URL` only when `MONGODB_URI` is empty/unset (while flagging `duplicateEnvVarsDetected` when both exist). It attempts an external MongoDB / Atlas connection when:
+1. `MONGODB_URI` or `MONGODB_URL` is present and starts with `mongodb://` or `mongodb+srv://`.
 2. The URI does **not** contain template/sample placeholders (`<db_password>`, `<password>`, `MY_MONGODB_URI`, `MY_MONGODB_URL`, or `user:password@cluster0`).
 3. The external cluster responds within `serverSelectionTimeoutMS: 5000` and `connectTimeoutMS: 5000` (valid credentials + Atlas Network Access IP allowlist permission).
 
-When successful, `mongoose.connect()` attaches to the external cluster, `dbStatus.mode` becomes `'atlas'` (`connected: true`), passwords are masked in `uriMasked` (`:****@`), and any previously running `MongoMemoryServer` instance is stopped.
+When successful, `mongoose.connect()` receives the trimmed URI unchanged (preserving special/percent-encoded password characters), `dbStatus.mode` becomes `'atlas'` (`connected: true`, `persistent: true`, `dataClassification: 'CONFIGURED_EXTERNAL_DB'`), passwords (including unencoded `@`) are masked in `uriMasked`, and any previously running `MongoMemoryServer` instance is stopped.
 
 ### 1.5 What Happens When the External Connection Is Unavailable
-When an external Atlas connection cannot be established, `connectDB()` in `/server/db.ts` handles the failure gracefully without crashing the application:
-1. **Unconfigured / Sample URI:** Directly skips Atlas and starts `MongoMemoryServer`.
-2. **Template Password Placeholder (`<db_password>` / `<password>`):** Logs a notice, stores a diagnostic message in `dbStatus.error` and `dbStatus.whitelistNotice`, and starts `MongoMemoryServer`.
-3. **Network, Whitelist, or Auth Failure (e.g., `MongooseServerSelectionError`):** Catches the connection error after the 5-second timeout, logs `ATLAS ERROR DIAGNOSTIC` (without exposing credentials), calls `mongoose.disconnect()` to clean up failed connection state, records the diagnostic error in `dbStatus`, and starts/connects to `MongoMemoryServer` (`mode: 'embedded'`, `connected: true`).
-
-Administrators can inspect the current database mode and diagnostic notices via `GET /api/admin/db-status` or manually retry connecting via `POST /api/admin/db-reconnect` (`/server/routes/adminRoutes.ts`).
+- **Non-Production (`NODE_ENV !== 'production'`):** `connectDB()` classifies failures (`MISSING_CONFIG`, `PLACEHOLDER_SECRET`, `INVALID_URI_FORMAT`, `AUTH_FAILED`, `DNS_OR_NETWORK`, `IP_ALLOWLIST_OR_TIMEOUT`), cleans up Mongoose state, starts `MongoMemoryServer` (`mode: 'embedded'`, `connected: true`, `persistent: false`), and keeps diagnostics inspectable via `GET /api/health` and `GET /api/admin/db-status`.
+- **Production (`NODE_ENV === 'production'`):** Embedded fallback is **strictly disabled**. If Atlas fails or is unconfigured, `connectDB()` returns `''`, `/api/health` responds with HTTP **`503 degraded`** (`mode: 'atlas'`, `connected: false`, `persistent: false`, `dataClassification: 'ATLAS_CONNECTION_FAILED'`), and `/api/*` fails fast with HTTP `503` (verified by `PH-08`).
 
 ### 1.6 Persistence Behavior After Server Restarts
-- **Embedded `MongoMemoryServer` Mode:** **Data does NOT persist after the server stops or restarts.** In `/server/db.ts`, `MongoMemoryServer.create({ instance: { dbName: 'veloop_rewards' } })` runs in ephemeral temporary/memory storage with no persistent `dbPath`, and `closeDB()` stops the instance. On every restart, runtime user registrations, reward claims, wheel spins, withdrawals, and admin edits created in embedded mode are wiped, and `seedInitialData()` re-seeds the initial baseline demo dataset because `User.countDocuments() === 0`.
-- **External MongoDB Atlas Mode:** Data persists normally on Atlas disk storage across application restarts, provided a valid, IP-whitelisted external cluster is connected.
+- **Hosted Render + External MongoDB Atlas Mode (Verified Deployed):** **Healthy, `connected=true`, `persistent=true`.** Existing Atlas `SIMULATED_DEMO_DATA` persists normally across deployments and restarts, and `NODE_ENV=production` blocks re-seeding demo records even on empty clusters.
+- **Embedded `MongoMemoryServer` Mode (Dev/Test Sandbox Only):** **Data does NOT persist after the server stops or restarts.** Memory-only storage resets on restart and re-seeds demo records when `NODE_ENV !== 'production'` and `User.countDocuments() === 0`.
 
-### 1.7 Current Demo Environment vs. Planned Production Database
+### 1.7 Current Deployed Environment vs. Future Full VELOOP Production State
 
-| Aspect | Current Demo / Sandbox Environment (Implemented) | Planned Production Database (Not Yet Implemented) |
+| Aspect | Current Render + Atlas Sandbox Deployment (Verified Deployed) | Target VELOOP Production State (**NOT IMPLEMENTED / NOT CONNECTED**) |
 | :--- | :--- | :--- |
-| **Database Engine** | Embedded `MongoMemoryServer` standalone process (`dbName: 'veloop_rewards'`) | Managed **MongoDB Atlas** Replica Set (M10+ with TLS & VPC peering) |
-| **Persistence** | **Ephemeral** (lost on every server restart; re-seeded on boot) | Persistent replicated SSD storage + automated point-in-time backups |
-| **Data Origin** | Simulated demo records (`demo@veloop.test`, `SIMULATED_DEMO`) | Live VELOOP user, reward, and settlement records (`dataOrigin: 'production'`) |
-| **Connection Trigger** | Automatic fallback when `MONGODB_URL`/`MONGODB_URI` is unset or unreachable | Secret Manager-injected `MONGODB_URI` with strict IP/VPC allowlist |
-| **Payout & Partner Feeds** | Simulated withdrawal approval/rejection and manual/demo credits | Live UPI/PayPal payout gateway APIs + Ad Mediation & Game Server webhooks |
+| **Database Engine** | External **MongoDB Atlas** (`healthy`, `connected=true`, `persistent=true`; embedded `MongoMemoryServer` fallback reserved for local/container dev & test) | Dedicated Production **MongoDB Atlas** Replica Set (M10+ with TLS & VPC peering) |
+| **Persistence & Seeding** | **Persistent** across restarts; `NODE_ENV=production` seeding guard active; existing Atlas `SIMULATED_DEMO_DATA` preserved | Persistent replicated SSD storage + automated point-in-time backups; strict production-only data |
+| **Data Origin** | **`SIMULATED_DEMO_DATA`** (demo accounts, test wallets, simulated ledger/withdrawals/analytics) | Live VELOOP user, reward, and settlement records (`dataOrigin: 'production'`) — **NOT CONNECTED** |
+| **Connection Trigger** | `MONGODB_URI` prioritized via Render environment secrets + IP allowlist | Secret Manager-injected `MONGODB_URI` with private VPC peering |
+| **Payout & Partner Feeds** | Simulated withdrawal approval/rejection (`SandboxPaymentProvider`, `SBX-*` refs) and `0 VEs` referral attribution | Live UPI/PayPal payout gateway APIs + Ad Mediation & Game Server webhooks — **NOT IMPLEMENTED / NOT CONNECTED** |
 
 ### 1.8 Actual Limitations of the Current Implementation
-1. **No Persistence in Embedded Mode:** Any changes made while running in `MongoMemoryServer` vanish on server restart or container recycle.
-2. **No Multi-Document ACID Transactions (`ClientSession`):** `WalletService`, `PayoutService`, and `authRoutes` perform multi-collection writes sequentially (e.g., updating `Wallet` via `$inc`, then inserting `WalletTransaction`, `Withdrawal`, and `AuditLog`) without Mongoose `startSession()` / `withTransaction()`. Single-document balance updates are atomic, but a failure between steps could leave a wallet mutation without its matching ledger or withdrawal row; additionally, standalone single-node `MongoMemoryServer` does not run as a replica set.
-3. **Application-Enforced Relationships Only:** MongoDB does not enforce relational `FOREIGN KEY` constraints. Cross-collection references (`userId`, `optionId`, `transactionId`) rely on service-layer checks rather than database constraints or cascade protections, and `Withdrawal.currency` currently stores `'ves'` instead of snapshotting fiat `payoutCurrency` (`INR`/`USD`).
-4. **Auto-Seeding on Any Empty Database (`server.ts`):** `seedInitialData()` checks only `User.countDocuments() === 0`—without verifying `mode === 'embedded'`—so pointing the app at a brand-new empty Atlas database would automatically insert demo accounts (`demo@veloop.test`, `admin@veloop.test`) unless explicitly disabled or pre-populated.
-5. **No Data Migration on `POST /api/admin/db-reconnect`:** Reconnecting to Atlas at runtime stops `MongoMemoryServer` (`mongoMemoryServer.stop()`), discarding any records created during the prior in-memory session rather than migrating them.
-6. **Atlas Reachability in Sandbox Containers:** Cloud sandbox environments without static outbound IP allowlisting in MongoDB Atlas fail server selection (`MongooseServerSelectionError`) and fall back to embedded mode (`TC-23` remains `NOT_TESTABLE`).
-7. **Missing Production Schemas:** `Referral`, `SessionLogs`, `TaskEvents`, `FeatureEvents`, and `AdRevenue` collections do not exist yet, and polymorphic `referenceId` fields in `WalletTransaction` and `AuditLog` lack a `referenceType` discriminator.
+1. **No Persistence in Local Embedded Fallback Mode:** Local/container dev/test runs without Atlas IP access revert to ephemeral `MongoMemoryServer`.
+2. **No Multi-Document ACID Transactions (`ClientSession`):** `WalletService`, `PayoutService`, and `authRoutes` perform multi-collection writes sequentially without Mongoose `startSession()` / `withTransaction()` (standalone `MongoMemoryServer` lacks replica-set transactions).
+3. **Application-Enforced Relationships Only:** MongoDB does not enforce relational `FOREIGN KEY` constraints; cross-collection references rely on service-layer checks (`User.referralCode`, `optionId`, `transactionId`).
+4. **No Data Migration on `POST /api/admin/db-reconnect`:** Stopping `MongoMemoryServer` on runtime reconnect discards in-memory session records rather than migrating them.
+5. **External Atlas Unreachable Inside Isolated Local/Container Test Runner:** Dynamic container outbound IPs fail Atlas Network Access allowlists, keeping `TC-23` `NOT_TESTABLE` inside local container runs even though hosted Render Atlas connectivity is verified `connected=true`, `persistent=true`.
+6. **Missing Production Telemetry Collections & Payment Rails:** `SessionLogs`, `TaskEvents`, `FeatureEvents`, `AdRevenue` collections and live payment gateway integrations do not exist yet (**NOT IMPLEMENTED / NOT CONNECTED**), and polymorphic `referenceId` fields lack a `referenceType` discriminator. *(Note: `referrals` / `Referral` and `Withdrawal.{payoutCurrency, providerMode, providerReferenceId}` are now implemented.)*
 
 ---
 
@@ -111,19 +106,22 @@ Administrators can inspect the current database mode and diagnostic notices via 
 | `method` | `String` | `required` | Payout rail (`UPI`, `PayPal`, `Amazon Gift Cards`, `Google Play Gift Cards`) |
 | `optionId` | `String` | `required` | Reference to `payoutoptions.optionId` |
 | `currency` | `String` | `default: 'ves'` | Debited wallet currency |
+| `payoutCurrency` | `String` | `required`, `default: 'USD'` | Snapshotted fiat payout currency (`INR` / `USD`) |
 | `currencyAmount` | `Number` | `required`, `min: 1` | VEs deducted/reserved |
-| `payoutAmount` | `Number` | `required`, `min: 0` | Cash/voucher face value |
+| `payoutAmount` | `Number` | `required`, `min: 0` | Simulated voucher face value |
 | `payoutDetails` | `Mixed` | `required` | Recipient VPA/email payload (object or normalized string wrapper) |
 | `status` | `String` | `enum: ['PENDING', 'PROCESSING', 'APPROVED', 'REJECTED', 'CANCELLED']`, `index` | Workflow state |
 | `transactionId` | `String` | `required` | Reservation debit `WalletTransaction.transactionId` |
-| `idempotencyKey` | `String` | `index` | 60-second duplicate submission protection |
+| `idempotencyKey` | `String` | `index`, partial unique `{userId:1, idempotencyKey:1}` | Duplicate submission protection |
+| `providerMode` / `providerReferenceId` | `String` | `enum: ['SANDBOX_SIMULATED']` / optional | Sandbox settlement marker (`SBX-*`) |
 | `rejectionReason` / `reviewNote` | `String` | optional | Compliance decision record |
 | `requestedAt` / `processedAt` | `Date` | timestamps | SLA & turnaround metrics |
 | **Compound Index** | `{ userId: 1, requestedAt: -1 }` | Query optimization | Fast withdrawal history listing |
 
-### 2.5 `payoutoptions` (`PayoutOption` Model) & `auditlogs` (`AuditLog` Model)
-- **`payoutoptions`**: Unique `optionId`, indexed `methodId`, `type`, `active`. Defines voucher face value, `payoutValue`, `currency` (`INR`/`USD`), `requiredAmount` (VEs), and `eligibility` (`minLevel`, `country`).
-- **`auditlogs`**: Immutable `actorId`, `action`, `targetUserId`, `targetType`, `referenceId`, `metadata`, `createdAt` (`updatedAt: false`).
+### 2.5 `payoutoptions`, `auditlogs`, and `referrals`
+- **`payoutoptions` (`PayoutOption`):** Unique `optionId`, indexed `methodId`, `type`, `active`. Defines simulated voucher face value, `payoutValue`, `currency` (`INR`/`USD`), `requiredAmount` (VEs), and `eligibility` (`minLevel`, `country`).
+- **`auditlogs` (`AuditLog`):** Immutable `actorId`, `action`, `targetUserId`, `targetType`, `referenceId`, `metadata`, `createdAt` (`updatedAt: false`), including `WITHDRAWAL_IDEMPOTENCY_REPLAY` and `REFERRAL_*` events.
+- **`referrals` (`Referral`):** Tracks `referralId` (unique), `referrerUserId`, `referralCode`, `refereeEmail`, `refereeUserId` (partial unique), `status` (`INVITED`, `REGISTERED`, `REWARD_PENDING_RULE`, `BLOCKED`, `EXPIRED`), `rewardAmountVes` (`0`), and `rewardRuleStatus` (`PENDING_BUSINESS_RULE`).
 
 ---
 

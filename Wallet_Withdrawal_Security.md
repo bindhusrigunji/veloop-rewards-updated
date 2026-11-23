@@ -7,9 +7,8 @@
 ## 1. Wallet Balance Integrity
 
 ### 1.1 Pre-Mutation Balance & Input Validation
-- **Service-Layer Amount Guards (`WalletService.creditWallet` & `WalletService.debitWallet` in `/server/services/walletService.ts`):**
-  - Both methods reject non-positive or `NaN` amounts (`if (amount <= 0 || isNaN(amount)) throw new Error(...)`) prior to issuing any database mutation.
-  - Note: `Number.isFinite(amount)` is not currently used, so `Infinity` is not blocked at the `isNaN` guard, and `currency` relies on TypeScript typing rather than a runtime allowlist inside `WalletService`.
+- **Service-Layer Amount & Currency Guards (`WalletService.creditWallet`, `WalletService.debitWallet`, `WalletService.validateBalance` in `/server/services/walletService.ts`):**
+  - Enforces runtime `assertValidCurrency(currency)` against `VALID_CURRENCIES = Set(['ves', 'sves', 'gems', 'tokens', 'spins'])` and rejects non-finite (`!Number.isFinite(amount)` — blocking `NaN` and `Infinity`) or non-positive (`amount <= 0`) numbers prior to issuing any database mutation.
 - **Schema-Level Constraints (`/server/models/Wallet.ts`):**
   - Each wallet is uniquely bound 1:1 to a user (`userId: { type: String, required: true, unique: true, index: true }`).
   - All five isolated currencies (`ves`, `sves`, `gems`, `tokens`, `spins`) enforce `type: Number, required: true, default: 0, min: 0`.
@@ -64,7 +63,7 @@
 ### 3.1 Withdrawal Reservation (`POST /api/withdrawals` -> `PayoutService.requestWithdrawal`)
 - **Mapped Code:** `/server/routes/withdrawalRoutes.ts` (lines 9–47) -> `/server/services/payoutService.ts` (lines 83–153) -> `/server/models/Withdrawal.ts`.
 - **Flow:**
-  1. Enforces `authenticateToken` + in-memory `rateLimiter` (`maxRequests: 5` per `10000ms`), binding ownership to `req.user!.userId` (ignoring any client-supplied `userId`).
+  1. Enforces `authenticateToken` + in-memory `rateLimiter` (`maxRequests: 25` per `10000ms`), binding ownership to `req.user!.userId` (ignoring any client-supplied `userId`).
   2. Requires `optionId` and `payoutDetails`.
   3. Checks `idempotencyKey` (if provided).
   4. Fetches `PayoutOption.findOne({ optionId })` and verifies existence and `option.active === true`. **Server-authoritative pricing:** `currencyAmount` (`option.requiredAmount`) and `payoutAmount` (`option.payoutValue`) come exclusively from the server-side `PayoutOption` record, never from client request values.
@@ -107,7 +106,7 @@
   - Checks `Withdrawal.findOne({ idempotencyKey, userId, createdAt: { $gte: new Date(Date.now() - 60 * 1000) } })`. If matched, records an `AuditLog` (`action: 'WITHDRAWAL_IDEMPOTENCY_REPLAY'`) for `KPI-34` and returns the original `Withdrawal` without calling `debitWallet()`.
   - Backed by a partial unique index `{ userId: 1, idempotencyKey: 1 }` (`partialFilterExpression: { idempotencyKey: { $type: 'string' } }`) on `WithdrawalSchema`; concurrent race hits catching MongoDB `11000` also record `WITHDRAWAL_IDEMPOTENCY_REPLAY` (`PH-04`) and roll back any duplicate wallet reservation cleanly.
 - **Remaining Limitations:**
-  1. **Optional Field:** Requests omitting `idempotencyKey` rely on the route IP rate limiter (`5` requests / `10s`).
+  1. **Optional Field:** Requests omitting `idempotencyKey` rely on the route IP rate limiter (`25` requests / `10s`).
   2. **Window-Based Replay vs Permanent Key Ownership:** Because `{ userId, idempotencyKey }` is globally unique when provided, reusing an old key cleanly returns/blocks rather than silently creating duplicates; adding an explicit request-body digest check remains a future enhancement if callers expect payload-mismatch errors.
 
 ---
@@ -181,10 +180,10 @@
 
 ## 7. Implemented Fix & Automated Test Verification
 
-### 7.1 Regression Verification (`npm test`)
-Executed `npm test` (`tsx test/runTests.ts`) against the updated `PayoutService`:
+### 7.1 Regression & Platform Hardening Verification (`npm test` & `npm run test:hardening`)
+Executed against the current `WalletService`, `PayoutService`, `SandboxPaymentProvider`, and seeding guard:
 - **Existing Withdrawal & Admin Cases (`TC-14`, `TC-15`, `TC-16`, `TC-17`):** All passed (`PASS`).
-- **Suite Summary:** `23 Total` | `22 PASS` | `0 FAIL` | `1 NOT_TESTABLE` (`TC-23` Live external MongoDB Atlas connection unavailable in standalone sandbox container). Additionally, `npm run test:hardening` (`PH-01`–`PH-07`) passed all `7` checks verifying idempotency race serialization, `SandboxPaymentProvider` rollback/refs, NoSQL operator blocking, and non-wildcard CORS.
+- **Core & Hardening Summary:** `npm test` (`22 PASS | 0 FAIL | 1 NOT_TESTABLE` — `TC-23` external Atlas test unavailable inside the local container test environment), `npm run test:security` (`6 PASS`), `npm run test:kpi` (`6 PASS`), and `npm run test:hardening` (`PH-01`–`PH-09`: `9 PASS`) = **`43 PASS | 0 FAIL | 1 NOT_TESTABLE`**. Externally, Render deployment + MongoDB Atlas persistence are verified healthy (`connected=true`, `persistent=true`) preserving `SIMULATED_DEMO_DATA` with the `NODE_ENV=production` demo-seeding guard (`PH-09`) active; real payment gateway integrations remain **NOT IMPLEMENTED**.
 
 ### 7.2 Withdrawal State-Transition & Concurrency Suite (`npm run test:security`)
 Executed `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`), running live HTTP `PATCH /api/admin/withdrawals/:id/approve` and `PATCH /api/admin/withdrawals/:id/reject` requests and inspecting `Withdrawal`, `Wallet`, `WalletTransaction`, and `AuditLog` documents:
