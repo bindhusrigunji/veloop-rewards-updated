@@ -68,6 +68,8 @@ When successful, `mongoose.connect()` receives the trimmed URI unchanged (preser
 | `passwordHash` | `String` | `required` | Bcrypt (cost factor 10) salted password hash |
 | `role` | `String` | `enum: ['user', 'admin']`, `default: 'user'`, `index` | Authorization role |
 | `accountStatus` | `String` | `enum: ['active', 'suspended', 'locked']`, `default: 'active'` | Account access state |
+| `referralCode` | `String` | `unique`, `sparse`, `uppercase`, `trim`, `index` | Unique shareable referral code (`VEL-...`) |
+| `referredByUserId` | `String` | optional, `index` | Referring user's `userId` (`USR-...`) attributed at signup |
 | `createdAt` / `updatedAt` | `Date` | Mongoose `timestamps: true` | Record lifecycle timestamps |
 
 ### 2.2 `wallets` (`Wallet` Model)

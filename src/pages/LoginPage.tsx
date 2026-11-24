@@ -68,7 +68,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
           <div className="space-y-2">
             <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider">
               <span>1-Click Demo Login</span>
-              <span className="text-emerald-700 font-semibold lowercase">instant test</span>
+              <span className="text-amber-700 font-semibold lowercase">evaluation-only sandbox</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button

@@ -28,25 +28,33 @@ export const ApiDocsPage: React.FC = () => {
           method: 'POST',
           path: '/api/auth/register',
           auth: 'Public',
-          description: 'Registers new user and provisions initialized multi-currency wallet with starter rewards (+1,000 VEs, +10 Gems, +50 Tokens, +2 Spins).',
-          body: { name: 'Alex Smith', email: 'alex@example.com', password: 'Password123!' },
+          description: 'Registers new user, assigns a unique VEL-* referral code, optionally attributes a referrer code (0 auto VEs until business rules approved), and provisions starter balances (+1,000 VEs, +10 Gems, +50 Tokens, +2 Spins).',
+          body: { name: 'Alex Smith', email: 'alex@example.com', password: '<your-password>', referralCode: 'VEL-DEMO01' },
           response: {
             success: true,
             message: 'Account registered successfully',
             token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
-            user: { userId: 'USR-...', name: 'Alex Smith', email: 'alex@example.com', role: 'user' }
+            user: {
+              userId: 'USR-...',
+              name: 'Alex Smith',
+              email: 'alex@example.com',
+              role: 'user',
+              accountStatus: 'active',
+              referralCode: 'VEL-ALEX01',
+              referredByUserId: 'USR-DEMO-001'
+            }
           }
         },
         {
           method: 'POST',
           path: '/api/auth/login',
           auth: 'Public',
-          description: 'Authenticates user via bcrypt hash comparison and returns signed JWT token.',
-          body: { email: 'demo@veloop.test', password: 'Password123!' },
+          description: 'Authenticates user via bcrypt hash comparison and returns signed JWT token. For sandbox evaluation, use the 1-Click Demo Login buttons on /login.',
+          body: { email: 'user@example.com', password: '<your-password>' },
           response: {
             success: true,
             token: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
-            user: { userId: 'USR-DEMO-001', name: 'Demo User', role: 'user' }
+            user: { userId: 'USR-DEMO-001', name: 'Alex Vance', role: 'user', referralCode: 'VEL-DEMO01' }
           }
         },
         {
@@ -67,7 +75,7 @@ export const ApiDocsPage: React.FC = () => {
           description: 'Fetches isolated balances for all 5 reward currencies (VEs, SVEs, Gems, Tokens, Spins).',
           response: {
             success: true,
-            wallet: { userId: 'USR-DEMO-001', ves: 2500, sves: 100, gems: 25, tokens: 100, spins: 3 }
+            wallet: { userId: 'USR-DEMO-001', ves: 25000, sves: 5000, gems: 100, tokens: 500, spins: 3 }
           }
         },
         {
@@ -92,24 +100,30 @@ export const ApiDocsPage: React.FC = () => {
           method: 'POST',
           path: '/api/wallet/spin',
           auth: 'Bearer JWT',
-          description: 'Deducts 1 spin and atomically awards a random prize (VEs, Gems, or Tokens) via the fortune wheel service.'
+          description: 'Deducts 1 spin and credits a random simulated prize (VEs, SVEs, Gems, or Tokens) via the fortune wheel endpoint.'
         }
       ]
     },
     {
-      group: 'Payout & Withdrawal Disbursements',
+      group: 'Payout & Withdrawal Disbursements (Sandbox Simulated)',
       items: [
+        {
+          method: 'GET',
+          path: '/api/payout/methods',
+          auth: 'Public',
+          description: 'Returns grouped active payout method families (UPI, PayPal, Amazon Gift Cards, Google Play Gift Cards).'
+        },
         {
           method: 'GET',
           path: '/api/payout/options',
           auth: 'Public',
-          description: 'Returns all active payout options (UPI, PayPal, Amazon Gift Card, Google Play).'
+          description: 'Returns all active payout options (UPI, PayPal, Amazon Gift Card, Google Play). Filterable via /api/payout/options/:method.'
         },
         {
           method: 'POST',
           path: '/api/withdrawals',
           auth: 'Bearer JWT',
-          description: 'Initiates a withdrawal request with atomic balance reservation. Funds are deducted immediately to prevent double-spending.',
+          description: 'Initiates a simulated sandbox withdrawal request with atomic balance reservation and idempotency protection. Funds are deducted immediately; zero real money is transferred.',
           body: {
             optionId: 'OPT-UPI-500',
             payoutDetails: 'user@okhdfcbank',
@@ -118,7 +132,15 @@ export const ApiDocsPage: React.FC = () => {
           response: {
             success: true,
             message: 'Withdrawal request submitted successfully! Your funds are reserved.',
-            withdrawal: { withdrawalId: 'WDL-...', status: 'PENDING', currencyAmount: 1000, payoutAmount: 500 }
+            withdrawal: {
+              withdrawalId: 'WTH-...',
+              status: 'PENDING',
+              currency: 'ves',
+              payoutCurrency: 'INR',
+              currencyAmount: 5500,
+              payoutAmount: 500,
+              providerMode: 'SANDBOX_SIMULATED'
+            }
           }
         },
         {
@@ -126,12 +148,24 @@ export const ApiDocsPage: React.FC = () => {
           path: '/api/withdrawals',
           auth: 'Bearer JWT',
           description: 'Retrieves user withdrawal requests and status histories.'
+        },
+        {
+          method: 'GET',
+          path: '/api/withdrawals/:id',
+          auth: 'Bearer JWT',
+          description: 'Retrieves a single withdrawal record owned by the authenticated user (or any record for an Admin JWT).'
         }
       ]
     },
     {
       group: 'Administrative Control & DB Sync',
       items: [
+        {
+          method: 'GET',
+          path: '/api/admin/users',
+          auth: 'Admin JWT',
+          description: 'Lists all registered users alongside their 5-currency wallet balances and referral metadata.'
+        },
         {
           method: 'GET',
           path: '/api/admin/withdrawals?status=PENDING',
@@ -142,7 +176,7 @@ export const ApiDocsPage: React.FC = () => {
           method: 'PATCH',
           path: '/api/admin/withdrawals/:id/approve',
           auth: 'Admin JWT',
-          description: 'Approves withdrawal request, dispatches funds, and updates status to APPROVED.'
+          description: 'Approves withdrawal request via SandboxPaymentProvider (records SBX-* reference) and updates status to APPROVED.'
         },
         {
           method: 'PATCH',
@@ -157,6 +191,37 @@ export const ApiDocsPage: React.FC = () => {
           auth: 'Admin JWT',
           description: 'Executes atomic admin balance credit with audit logging.',
           body: { targetUserId: 'USR-DEMO-001', currency: 'ves', amount: 500, reason: 'Promotional award' }
+        },
+        {
+          method: 'POST',
+          path: '/api/admin/wallet/debit',
+          auth: 'Admin JWT',
+          description: 'Executes atomic admin balance debit with $gte balance protection and audit logging.',
+          body: { targetUserId: 'USR-DEMO-001', currency: 'ves', amount: 250, reason: 'Adjustment reversal' }
+        },
+        {
+          method: 'POST',
+          path: '/api/admin/payout-options',
+          auth: 'Admin JWT',
+          description: 'Creates a new payout tier option with finite amount/currency validation and audit logging.'
+        },
+        {
+          method: 'PATCH',
+          path: '/api/admin/payout-options/:id',
+          auth: 'Admin JWT',
+          description: 'Updates allowlisted payout tier properties (name, type, currency, payoutValue, requiredAmount, active, eligibility, metadata).'
+        },
+        {
+          method: 'GET',
+          path: '/api/admin/audit-logs?limit=50',
+          auth: 'Admin JWT',
+          description: 'Retrieves immutable administrative and system audit log entries sorted newest-first.'
+        },
+        {
+          method: 'GET',
+          path: '/api/admin/db-status',
+          auth: 'Admin JWT',
+          description: 'Returns live MongoDB connection mode, persistence flag, env source, and masked URI diagnostics.'
         },
         {
           method: 'POST',
@@ -224,13 +289,13 @@ export const ApiDocsPage: React.FC = () => {
           <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#800020] text-amber-200 uppercase">
             Developer Documentation
           </span>
-          <span className="text-xs text-blue-300">RESTful JSON APIs</span>
+          <span className="text-xs text-blue-300">RESTful JSON APIs · Sandbox Simulated</span>
         </div>
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
           VELoop Rewards API Reference & Schema
         </h1>
         <p className="text-sm text-blue-200 mt-1 max-w-2xl">
-          Complete endpoint definitions, authentication schemes, double-entry ledger specifications, and administrative management APIs.
+          Complete endpoint definitions, authentication schemes, double-entry ledger specifications, and administrative management APIs. Wallet, analytics, and payout endpoints currently operate in simulated sandbox mode.
         </p>
       </div>
 

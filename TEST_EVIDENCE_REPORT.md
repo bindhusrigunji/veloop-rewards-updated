@@ -59,7 +59,7 @@ Every passing case below executed against an in-process Express server bound to 
 
 ---
 
-## 3. Supplementary Verification Suites (`20 PASS · 0 FAIL`)
+## 3. Supplementary Verification Suites (`21 PASS · 0 FAIL`)
 
 ### 3.1 Withdrawal State-Machine & Concurrency Suite (`npm run test:security`)
 - `✓ [WS-01]` Prevent rejection/refund and re-approval after a withdrawal is `APPROVED` $\rightarrow$ **PASS** (`52ms`)

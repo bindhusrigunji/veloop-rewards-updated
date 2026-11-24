@@ -88,9 +88,9 @@ See [`Database_design.md`](./Database_design.md) and [`Wallet_Withdrawal_Securit
    npm run build
    ```
 
-### Seeded Sandbox Credentials (Demo Only)
-- **Demo User**: `demo@veloop.test` / `Password123!` (Referral Code: `VEL-DEMO01`)
-- **Demo Admin**: `admin@veloop.test` / `AdminSecure123!`
+### Seeded Sandbox Accounts (Evaluation-Only Demo)
+- **Demo User (`demo@veloop.test`)** (`role: 'user'`, Referral Code: `VEL-DEMO01`) and **Demo Admin (`admin@veloop.test`)** (`role: 'admin'`) are pre-seeded in non-production sandboxes and preserved on the evaluation Atlas dataset.
+- For security, credentials are **not** published in documentation; use the **1-Click Demo Login (Evaluation-Only Sandbox)** helpers on `/login` (`Demo User` / `Demo Admin`) or register a new test account via `/register`. Disable evaluation quick-login buttons before commercial production deployment.
 
 ### Production Persistence & Render Deployment (MongoDB Atlas)
 The hosted Render deployment is verified connected to **MongoDB Atlas** (`healthy`, `connected: true`, `persistent: true`) with existing Atlas `SIMULATED_DEMO_DATA` records preserved and the `NODE_ENV=production` demo-seeding guard active. To replicate or maintain deployment:

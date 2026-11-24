@@ -79,7 +79,7 @@
 | **KPI-37** | Approved Withdrawals Count & VEs | Successfully approved payouts | `COUNT/SUM(Withdrawal WHERE status='APPROVED')` | `Withdrawal.status`, `currencyAmount` | Count + VEs | Verified (`withdrawalStats.approvedCount`, `approvedVes`). | **Validated** |
 | **KPI-38** | Rejected Withdrawals & Refunded VEs | Rejected payouts automatically refunded | `COUNT/SUM(Withdrawal WHERE status='REJECTED')` | `Withdrawal.status`, `currencyAmount` | Count + VEs | Verified in `TC-17` and `withdrawalStats`. | **Validated** |
 | **KPI-39** | Withdrawal Approval Rate (%) | Share of decided withdrawals approved | `(Approved / (Approved + Rejected)) * 100` | `Withdrawal.status` | Percentage | Verified in `kpis.withdrawalApprovalRatePct`. Confirm whether `CANCELLED` counts in denominator. | **Needs Business Confirmation** |
-| **KPI-40** | Total Cash Disbursed by Currency (INR/USD) | Actual fiat payout obligation approved | `GROUP BY PayoutOption.currency -> SUM(payoutAmount WHERE status='APPROVED')` | `Withdrawal.payoutAmount`, `PayoutOption.currency` | INR & USD totals | **Schema flaw found**: `Withdrawal.currency` stores `'ves'` (debit currency), NOT fiat currency (`INR`/`USD`). Requires joining `PayoutOption` until `payoutCurrency` is persisted on `Withdrawal`. | **Needs Business Confirmation** |
+| **KPI-40** | Total Cash Disbursed by Currency (INR/USD) | Actual fiat payout obligation approved | `GROUP BY Withdrawal.payoutCurrency -> SUM(payoutAmount WHERE status='APPROVED')` | `Withdrawal.payoutAmount`, `Withdrawal.payoutCurrency`, `PayoutOption.currency` | INR & USD totals | `Withdrawal.payoutCurrency` (`INR`/`USD`) is now persisted on submission (`PH-04`). `totalPayoutValueINR`/`USD` remain stubbed at `0` in `AnalyticsService` pending Finance currency-consolidation sign-off (legacy imports still join `PayoutOption`). | **Needs Business Confirmation** |
 | **KPI-41** | Average Withdrawal Processing SLA | Mean duration from request to admin decision | `AVG(processedAt - requestedAt WHERE processedAt != null)` | `Withdrawal.requestedAt`, `processedAt` | Hours / Minutes | Validated schema fields exist; confirm SLA target threshold (e.g., `< 24h`) with operations team. | **Needs Business Confirmation** |
 
 ---
@@ -278,12 +278,12 @@
 
 16. **KPI-38 — Rejected Withdrawals & Refunded VEs**
     - **Definition:** Count and VEs value of rejected payouts whose reserved VEs were refunded.
-    - **Formula:** Canonical: `WHERE w.status === 'REJECTED'`. Actual code (`adminRoutes.ts` line 417): `WHERE w.status === 'REJECTED' || w.status === 'CANCELLED'`.
+    - **Formula:** Canonical: `WHERE w.status === 'REJECTED'`. Actual code (`AnalyticsService.getAdminAnalytics` in `/server/services/analyticsService.ts`): `WHERE w.status === 'REJECTED' || w.status === 'CANCELLED'`.
     - **Source Collection & Fields:** `Withdrawal.{status, currencyAmount, requestedAt}`.
     - **Date Range & Filters:** `startDate`–`endDate` on `requestedAt`.
     - **Simulated Demo Sample:** **`0` requests / `0 VEs`**.
     - **Implementation & Testability:** **Implemented & Testable** (`withdrawalStats.rejectedCount`, `withdrawalStats.rejectedVes`; tested in `TC-17`, `WS-02`).
-    - **Validation & Limitations:** **Known limitation:** `adminRoutes.ts` conflates `CANCELLED` with `REJECTED`, which would overstate rejections if user-cancelled records exist.
+    - **Validation & Limitations:** **Known limitation:** `analyticsService.ts` conflates `CANCELLED` with `REJECTED`, which would overstate rejections if user-cancelled records exist.
 
 17. **KPI-42 — Total Referral Reward Credits**
     - **Definition:** Count of `COMPLETED` `CREDIT` `WalletTransaction` entries with `source === 'REFERRAL'`.
@@ -314,7 +314,7 @@
 
 ---
 
-### Group 2: Newly Implemented Schema-Backed Validated KPIs (`7` KPIs Added to `GET /api/admin/analytics`)
+### Group 2: Newly Implemented Schema-Backed Validated KPIs (`9` KPIs Added to `GET /api/admin/analytics`)
 
 20. **KPI-18 — Payout-Eligible Users Count**
     - **Definition:** Count of wallets holding spendable `ves` $\ge$ the lowest active payout tier (`PayoutOption.active === true`).
@@ -390,9 +390,20 @@
 
 ---
 
+28. **KPI-45 — Referral Invite-to-Signup Conversion Rate (%)** *(Newly Added `Referral` Schema KPI)*
+    - **Definition:** Percentage of tracked referral invites resulting in verified user signups.
+    - **Formula:** `totalInvites > 0 ? Number(((registeredReferrals / totalInvites) * 100).toFixed(1)) : 0` where `registeredReferrals` counts `status IN ['REGISTERED', 'REWARD_PENDING_RULE']`.
+    - **Source Collection & Fields:** `Referral.{referralId, status, referrerUserId, refereeEmail, refereeUserId, invitedAt, convertedAt}`.
+    - **Date Range & Filters:** Unfiltered `Referral` snapshot in `AnalyticsService.getAdminAnalytics()`.
+    - **Simulated Demo Sample:** Base seed contains `1` `INVITED` record (`REF-SEED-001`) $\rightarrow$ `0 / 1` = **`0.0%`** (verified dynamic conversion in `TC-19` & `PH-03`).
+    - **Implementation & Testability:** **Implemented & Testable** (`referralPerformance.conversionRatePct`; verified in `TC-19`, `PH-03`).
+    - **Validation & Limitations:** Automated referral VEs payouts remain paused at `0 VEs` (`rewardRuleStatus: 'PENDING_BUSINESS_RULE'`) until VELOOP approves qualification rules.
+
+---
+
 ### Group 3: Needs Business Confirmation KPIs (12 KPIs — Pending VELOOP Stakeholder Rules)
 
-27. **KPI-02 — Active Users Count** *(Implemented in `GET /api/admin/analytics`)*
+29. **KPI-02 — Active Users Count** *(Implemented in `GET /api/admin/analytics`)*
     - **Definition:** Accounts permitted to transact (`accountStatus === 'active'`).
     - **Formula:** `users.filter(u => u.accountStatus === 'active').length`.
     - **Source Collection & Fields:** `User.accountStatus`.
@@ -401,16 +412,16 @@
     - **Implementation & Testability:** **Implemented (`kpis.activeUsers`) & Testable**; classification remains **Needs Business Confirmation**.
     - **Validation & Limitations:** Measures account permission status rather than behavioral session activity and includes `role: 'admin'`.
 
-28. **KPI-05 — New User Registrations (Period)** *(Missing in Analytics API)*
+30. **KPI-05 — New User Registrations (Period)** *(Missing in Analytics API)*
     - **Definition:** New accounts created within the selected date window.
     - **Formula:** `COUNT(User WHERE createdAt BETWEEN startDate AND endDate)`.
     - **Source Collection & Fields:** `User.createdAt`.
-    - **Date Range & Filters:** Currently **not applied** in `adminRoutes.ts` (`User.find({})` ignores `startDate`/`endDate`).
+    - **Date Range & Filters:** Currently **not applied** in `AnalyticsService.getAdminAnalytics()` (`User.find({})` ignores `startDate`/`endDate`).
     - **Simulated Demo Sample:** `2` users seeded at sandbox initialization timestamp $\rightarrow$ **`2` new registrations** in current seed window.
     - **Implementation & Testability:** **Missing from `GET /api/admin/analytics`**; schema-backed & testable via query.
     - **Validation & Limitations:** Requires VELOOP confirmation on UTC vs IST (`Asia/Kolkata`) day boundaries and admin exclusion.
 
-29. **KPI-09 — Daily Streak Claim Rate (%)** *(Missing in Analytics API)*
+31. **KPI-09 — Daily Streak Claim Rate (%)** *(Missing in Analytics API)*
     - **Definition:** Percentage of eligible active users claiming a daily reward on a target day.
     - **Formula:** `(COUNT(DISTINCT userId IN WalletTransaction WHERE source === 'DAILY_REWARD' AND date === targetDay) / NULLIF(DenominatorUsers, 0)) * 100`.
     - **Source Collection & Fields:** `WalletTransaction.{userId, source, createdAt}`, `User.{accountStatus, role}`.
@@ -421,7 +432,7 @@
     - **Implementation & Testability:** **Missing from `GET /api/admin/analytics`** (`claim-daily` cooldown tested in `TC-09`/`TC-10`).
     - **Validation & Limitations:** Requires stakeholder confirmation on denominator (DAU vs active consumer accounts vs all active accounts) and timezone.
 
-30. **KPI-16 — Average VEs Balance per User** *(Missing in Analytics API)*
+32. **KPI-16 — Average VEs Balance per User** *(Missing in Analytics API)*
     - **Definition:** Mean spendable `ves` balance per wallet or per user.
     - **Formula:** `SUM(Wallet.ves) / NULLIF(COUNT(Wallet or User), 0)`.
     - **Source Collection & Fields:** `Wallet.{userId, ves}`, `User.{userId, role}`.
@@ -430,7 +441,7 @@
     - **Implementation & Testability:** **Missing from `GET /api/admin/analytics`**; schema-backed.
     - **Validation & Limitations:** Requires confirmation on zero-balance and admin account exclusion.
 
-31. **KPI-17 — Estimated USD Liability Exposure** *(Missing in Analytics API & Config)*
+33. **KPI-17 — Estimated USD Liability Exposure** *(Missing in Analytics API & Config)*
     - **Definition:** Estimated fiat USD liability represented by unredeemed `Wallet.ves`.
     - **Formula:** `SUM(Wallet.ves) * FX_RATE_USD_PER_VE`.
     - **Source Collection & Fields:** `Wallet.ves`; **missing** official FX configuration collection.
@@ -442,7 +453,7 @@
     - **Implementation & Testability:** **Missing from `GET /api/admin/analytics`**; requires Finance FX valuation rule before calculation is authoritative.
     - **Validation & Limitations:** Seeded payout tiers exhibit non-uniform implied VEs-to-fiat ratios (`3,000 VEs = ₹250` vs `5,000 VEs = $5` vs `9,500 VEs = $10`).
 
-32. **KPI-20 — Staked-to-Spendable Ratio** *(Missing in Analytics API)*
+34. **KPI-20 — Staked-to-Spendable Ratio** *(Missing in Analytics API)*
     - **Definition:** Ratio of locked `sves` to liquid `ves` in user wallets.
     - **Formula:** `SUM(Wallet.sves) / NULLIF(SUM(Wallet.ves), 0)`.
     - **Source Collection & Fields:** `Wallet.{sves, ves}`.
@@ -451,16 +462,16 @@
     - **Implementation & Testability:** **Missing as a dedicated KPI field** (inputs exist in `kpis.walletLiability`).
     - **Validation & Limitations:** Target ratio band requires stakeholder confirmation.
 
-33. **KPI-21 — Total VEs Earned (Gross Credits)** *(Implemented in `GET /api/admin/analytics`)*
-    - **Definition:** Sum of `ves` credits in the selected filter window.
-    - **Formula:** `SUM(tx.amount WHERE tx.type === 'CREDIT' AND tx.currency === 'ves')` (admin endpoint omits `status === 'COMPLETED'`, unlike `/api/wallet/summary`).
+35. **KPI-21 — Total VEs Earned (Gross Credits)** *(Implemented in `GET /api/admin/analytics`)*
+    - **Definition:** Sum of `COMPLETED` `ves` credits in the selected filter window.
+    - **Formula:** `SUM(tx.amount WHERE tx.type === 'CREDIT' AND tx.currency === 'ves' AND tx.status === 'COMPLETED')` (`AnalyticsService.getAdminAnalytics` skips non-`COMPLETED` transactions, matching `/api/wallet/summary`).
     - **Source Collection & Fields:** `WalletTransaction.{type, currency, amount, source, status, createdAt}`.
     - **Date Range & Filters:** Inherits `txQuery`.
     - **Simulated Demo Sample:** `15,000 + 5,000 + 500 + 250 + 7,250` = **`28,000 VEs`**.
     - **Implementation & Testability:** **Implemented (`kpis.totalCreditsVes`) & Testable**; classification remains **Needs Business Confirmation**.
     - **Validation & Limitations:** Includes `source: 'REFUND'` and `ADMIN_CREDIT` unless filtered; requires VELOOP sign-off on excluding `REFUND` reversals from gross earned rewards.
 
-34. **KPI-26 — Fortune Wheel RTP / Avg Payout** *(Missing in Analytics API)*
+36. **KPI-26 — Fortune Wheel RTP / Avg Payout** *(Missing in Analytics API)*
     - **Definition:** Average reward payout issued per Fortune Wheel spin consumed.
     - **Formula:** `SUM(SpinPrizeValue) / NULLIF(COUNT(WalletTransaction WHERE currency === 'spins' AND type === 'DEBIT' AND source === 'GAME_REWARD'), 0)`.
     - **Source Collection & Fields:** `WalletTransaction.{currency, type, source, amount, metadata}`, spin prize table in `/server/routes/walletRoutes.ts`.
@@ -469,7 +480,7 @@
     - **Implementation & Testability:** **Missing from `GET /api/admin/analytics`**.
     - **Validation & Limitations:** `GAME_REWARD` is shared by Fortune Wheel and tournament rewards without a `subSource` / `spinId` discriminator, preventing automatic separation without parsing `description`.
 
-35. **KPI-32 — Failed / Reversed Transaction Rate (%)** *(Missing in Analytics API)*
+37. **KPI-32 — Failed / Reversed Transaction Rate (%)** *(Missing in Analytics API)*
     - **Definition:** Share of ledger transactions in `FAILED` or `REVERSED` status.
     - **Formula:** `(COUNT(WalletTransaction WHERE status IN ['FAILED', 'REVERSED']) / NULLIF(COUNT(WalletTransaction), 0)) * 100`.
     - **Source Collection & Fields:** `WalletTransaction.status`.
@@ -478,7 +489,7 @@
     - **Implementation & Testability:** **Missing from `GET /api/admin/analytics`**.
     - **Validation & Limitations:** Current code records withdrawal reversals as `COMPLETED` `REFUND` credits rather than mutating original debits to `REVERSED`; accounting policy needs confirmation.
 
-36. **KPI-39 — Withdrawal Approval Rate (%)** *(Implemented in `GET /api/admin/analytics`)*
+38. **KPI-39 — Withdrawal Approval Rate (%)** *(Implemented in `GET /api/admin/analytics`)*
     - **Definition:** Percentage of finalized withdrawal decisions that were approved.
     - **Formula:** `approvedCount + rejectedCount > 0 ? Number(((approvedCount / (approvedCount + rejectedCount)) * 100).toFixed(1)) : 0`.
     - **Source Collection & Fields:** `Withdrawal.{status, requestedAt}`.
@@ -487,7 +498,7 @@
     - **Implementation & Testability:** **Implemented (`kpis.withdrawalApprovalRatePct`) & Testable**; classification remains **Needs Business Confirmation**.
     - **Validation & Limitations:** Because `/server/services/analyticsService.ts` adds `CANCELLED` withdrawals to `rejectedCount`, user cancellations dilute the approval rate unless separated.
 
-37. **KPI-40 — Total Cash Disbursed by Currency (INR/USD)** *(Stubbed Pending Stakeholder Consolidation Rules)*
+39. **KPI-40 — Total Cash Disbursed by Currency (INR/USD)** *(Stubbed Pending Stakeholder Consolidation Rules)*
     - **Definition:** Total approved fiat disbursement obligation grouped by payout currency (`INR`, `USD`).
     - **Formula:** Canonical: `GROUP BY Withdrawal.payoutCurrency -> SUM(Withdrawal.payoutAmount WHERE Withdrawal.status === 'APPROVED')`. Current API code (`analyticsService.ts`): initializes `totalPayoutValueINR: 0, totalPayoutValueUSD: 0` pending stakeholder accounting sign-off.
     - **Source Collection & Fields:** `Withdrawal.{payoutCurrency, optionId, payoutAmount, status, requestedAt}`.
@@ -496,7 +507,7 @@
     - **Implementation & Testability:** **`Withdrawal.payoutCurrency` Schema Implemented**; API aggregation withheld pending VELOOP Finance sign-off.
     - **Validation & Limitations:** Legacy pre-upgrade records (if imported externally) still require joining `PayoutOption.currency`.
 
-38. **KPI-41 — Average Withdrawal Processing SLA** *(Missing in Analytics API)*
+40. **KPI-41 — Average Withdrawal Processing SLA** *(Missing in Analytics API)*
     - **Definition:** Mean elapsed time from withdrawal request to admin decision.
     - **Formula:** `AVG(Withdrawal.processedAt - Withdrawal.requestedAt WHERE processedAt != null)`.
     - **Source Collection & Fields:** `Withdrawal.{requestedAt, processedAt, status}`.
@@ -509,12 +520,12 @@
 
 ### Group 4: Not Testable KPIs (6 KPIs — Blocked by Missing Schemas / External Telemetry)
 
-39. **KPI-06 — Daily Active Users (DAU):** Missing `SessionLogs` / `User.lastLoginAt`. Formula: `COUNT(DISTINCT SessionLogs.userId ON date)`. Demo sample: **Not Testable (`N/A`)** (cannot be fabricated from ledger rows alone).
-40. **KPI-07 — Monthly Active Users (MAU):** Missing `SessionLogs`. Formula: `COUNT(DISTINCT SessionLogs.userId IN trailing 30d)`. Demo sample: **Not Testable (`N/A`)**.
-41. **KPI-08 — DAU / MAU Stickiness Ratio:** Derived from `KPI-06 / KPI-07 * 100`. Blocked on `SessionLogs`. Demo sample: **Not Testable (`N/A`)**.
-42. **KPI-10 — User Retention Rate (Day-7 / Day-30):** Denominator `User.createdAt` exists, but numerator `ActivityLogs`/`SessionLogs` is missing. Demo sample: **Not Testable (`N/A`)**.
-43. **KPI-27 — Ad-Watch eCPM / Ad Revenue Yield:** `AD_REWARD` cost (`500 VEs` in `TXN-INIT-003`) exists, but external ad-mediation revenue (`AdRevenue`) is absent. Demo sample: **Not Testable (`N/A`)**.
-44. **KPI-46 — Referred User LTV vs Organic LTV:** `User.referredByUserId` attribution field is implemented, but downstream `AdRevenue` / gross monetization telemetry is missing. Demo sample: **Not Testable (`N/A`)**.
+41. **KPI-06 — Daily Active Users (DAU):** Missing `SessionLogs` / `User.lastLoginAt`. Formula: `COUNT(DISTINCT SessionLogs.userId ON date)`. Demo sample: **Not Testable (`N/A`)** (cannot be fabricated from ledger rows alone).
+42. **KPI-07 — Monthly Active Users (MAU):** Missing `SessionLogs`. Formula: `COUNT(DISTINCT SessionLogs.userId IN trailing 30d)`. Demo sample: **Not Testable (`N/A`)**.
+43. **KPI-08 — DAU / MAU Stickiness Ratio:** Derived from `KPI-06 / KPI-07 * 100`. Blocked on `SessionLogs`. Demo sample: **Not Testable (`N/A`)**.
+44. **KPI-10 — User Retention Rate (Day-7 / Day-30):** Denominator `User.createdAt` exists, but numerator `ActivityLogs`/`SessionLogs` is missing. Demo sample: **Not Testable (`N/A`)**.
+45. **KPI-27 — Ad-Watch eCPM / Ad Revenue Yield:** `AD_REWARD` cost (`500 VEs` in `TXN-INIT-003`) exists, but external ad-mediation revenue (`AdRevenue`) is absent. Demo sample: **Not Testable (`N/A`)**.
+46. **KPI-46 — Referred User LTV vs Organic LTV:** `User.referredByUserId` attribution field is implemented, but downstream `AdRevenue` / gross monetization telemetry is missing. Demo sample: **Not Testable (`N/A`)**.
 
 *(Note on KPI-45 & KPI-34 — Newly Implemented):* **KPI-45 — Referral Invite-to-Signup Conversion Rate (%)** is implemented via `/server/models/Referral.ts` and `AnalyticsService.getAdminAnalytics()` (`conversionRatePct`, verified in `TC-19` & `PH-03`, automated payout paused at `0 VEs`), and **KPI-34 — Duplicate Idempotency Prevention Count** is implemented via `AuditLog` (`WITHDRAWAL_IDEMPOTENCY_REPLAY`) and exposed as `kpis.duplicateIdempotencyBlockedCount` (verified in `PH-04`).
 

@@ -112,12 +112,17 @@ export const TransactionHistoryPage: React.FC = () => {
               className="text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-[#800020]"
             >
               <option value="ALL">All Sources</option>
+              <option value="BONUS">Onboarding / Bonus</option>
               <option value="DAILY_REWARD">Daily Reward</option>
-              <option value="WITHDRAWAL">Withdrawal</option>
+              <option value="REFERRAL">Referral</option>
+              <option value="AD_REWARD">Ad Reward</option>
               <option value="GAME_REWARD">Game / Spin</option>
+              <option value="REWARD">Milestone Reward</option>
+              <option value="WITHDRAWAL">Withdrawal</option>
+              <option value="REFUND">Refund</option>
               <option value="ADMIN_CREDIT">Admin Credit</option>
               <option value="ADMIN_DEBIT">Admin Debit</option>
-              <option value="SIGNUP_BONUS">Signup Bonus</option>
+              <option value="CORRECTION">Correction</option>
             </select>
           </div>
         </div>
