@@ -6,6 +6,10 @@ import { PayoutOption } from '../models/PayoutOption.js';
 import { Withdrawal } from '../models/Withdrawal.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { Referral } from '../models/Referral.js';
+import { JournalEntry } from '../models/JournalEntry.js';
+import { JournalService, JournalLegInput } from '../services/journalService.js';
+import { CurrencyType } from '../models/Wallet.js';
+import { TransactionSource, TransactionType } from '../models/WalletTransaction.js';
 
 export type SeedReason =
   | 'SEEDED_DEMO_DATA'
@@ -228,7 +232,39 @@ export async function seedInitialData(
     }
   ];
 
-  await WalletTransaction.insertMany(transactions);
+  const transactionsWithJournals = transactions.map((tx, idx) => ({
+    ...tx,
+    journalGroupId: `JRN-INIT-${String(idx + 1).padStart(3, '0')}`,
+    referenceType: tx.referenceId ? 'WITHDRAWAL' : 'SEED_EVENT'
+  }));
+
+  await WalletTransaction.insertMany(transactionsWithJournals);
+
+  const journalDocs: Array<JournalLegInput & { entryId: string; journalGroupId: string; createdAt: Date }> = [];
+  transactionsWithJournals.forEach((tx, idx) => {
+    const legs = JournalService.buildWalletTransactionLegs({
+      userId: tx.userId,
+      currency: tx.currency as CurrencyType,
+      type: tx.type as TransactionType,
+      amount: tx.amount,
+      source: tx.source as TransactionSource,
+      referenceId: tx.referenceId,
+      referenceType: tx.referenceType,
+      transactionId: tx.transactionId,
+      description: tx.description
+    });
+    legs.forEach((leg, legIdx) => {
+      journalDocs.push({
+        ...leg,
+        entryId: `JENT-INIT-${String(idx + 1).padStart(3, '0')}-${legIdx + 1}`,
+        journalGroupId: tx.journalGroupId,
+        createdAt: tx.createdAt
+      });
+    });
+  });
+
+  await JournalEntry.deleteMany({ entryId: /^JENT-INIT-/ });
+  await JournalEntry.insertMany(journalDocs);
 
   await Withdrawal.create({
     withdrawalId: 'WTH-HIST-001',

@@ -34,3 +34,34 @@ export function parseOptionalStringParam(
   if (typeof value !== 'string' || value.length > maxLength) return { valid: false };
   return { valid: true, value: value.trim() };
 }
+
+const COMMON_WEAK_PASSWORDS = new Set([
+  'password',
+  'password1',
+  'password123',
+  '12345678',
+  '123456789',
+  'qwerty123',
+  'admin123',
+  'letmein1'
+]);
+
+export function validatePasswordStrength(password: unknown): { valid: boolean; message?: string } {
+  if (typeof password !== 'string') {
+    return { valid: false, message: 'Password must be a valid string' };
+  }
+  if (password.length < 8 || password.length > 128) {
+    return { valid: false, message: 'Password must be 8-128 characters long' };
+  }
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+    return {
+      valid: false,
+      message: 'Password must contain at least one uppercase letter, one lowercase letter, and one number'
+    };
+  }
+  if (COMMON_WEAK_PASSWORDS.has(password.toLowerCase())) {
+    return { valid: false, message: 'Password is too common; please choose a stronger password' };
+  }
+  return { valid: true };
+}
+

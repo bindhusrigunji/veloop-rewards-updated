@@ -49,7 +49,7 @@ export const ApiDocsPage: React.FC = () => {
           method: 'POST',
           path: '/api/auth/login',
           auth: 'Public',
-          description: 'Authenticates user via bcrypt hash comparison and returns signed JWT token. For sandbox evaluation, use the 1-Click Demo Login buttons on /login.',
+          description: 'Authenticates user via bcrypt hash comparison and returns a signed JWT token.',
           body: { email: 'user@example.com', password: '<your-password>' },
           response: {
             success: true,

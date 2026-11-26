@@ -97,7 +97,7 @@ export class AnalyticsService {
       wallets,
       transactions,
       withdrawals,
-      activePayoutOptions,
+      allPayoutOptions,
       allCompletedTransactions,
       referrals,
       duplicateIdempotencyBlockedCount
@@ -106,11 +106,16 @@ export class AnalyticsService {
       Wallet.find({}).lean(),
       WalletTransaction.find(txQuery).sort({ createdAt: -1 }).lean(),
       Withdrawal.find(withdrawalQuery).sort({ requestedAt: -1 }).lean(),
-      PayoutOption.find({ active: true }).lean(),
+      PayoutOption.find({}).lean(),
       WalletTransaction.find({ status: 'COMPLETED' }).lean(),
       Referral.find({}).lean(),
       AuditLog.countDocuments(idempotencyAuditQuery)
     ]);
+
+    const activePayoutOptions = allPayoutOptions.filter((opt) => opt.active);
+    const payoutOptionCurrencyMap = new Map(
+      allPayoutOptions.map((opt) => [opt.optionId, (opt.currency || '').toUpperCase()])
+    );
 
     const userMap = new Map(users.map((u) => [u.userId, u]));
     const walletMap = new Map(wallets.map((w) => [w.userId, w]));
@@ -333,7 +338,7 @@ export class AnalyticsService {
     const walletReconciliationCheckedWallets = wallets.length;
     const walletReconciliationMatched = walletReconciliationDiscrepanciesCount === 0;
 
-    // Withdrawals (KPI-35 to KPI-39; KPI-40 intentionally unchanged/unpopulated pending payoutCurrency)
+    // Withdrawals (KPI-35 to KPI-40: INR / USD / EUR payout totals computed per currency for APPROVED withdrawals)
     const withdrawalStats = {
       totalCount: withdrawals.length,
       pendingCount: 0,
@@ -344,6 +349,7 @@ export class AnalyticsService {
       rejectedVes: 0,
       totalPayoutValueINR: 0,
       totalPayoutValueUSD: 0,
+      totalPayoutValueEUR: 0,
       byMethod: {} as Record<string, { count: number; vesAmount: number }>
     };
 
@@ -354,6 +360,26 @@ export class AnalyticsService {
       } else if (w.status === 'APPROVED') {
         withdrawalStats.approvedCount += 1;
         withdrawalStats.approvedVes += w.currencyAmount || 0;
+
+        const payoutVal =
+          typeof w.payoutAmount === 'number' && Number.isFinite(w.payoutAmount)
+            ? w.payoutAmount
+            : 0;
+        const resolvedCurrency = (
+          w.payoutCurrency ||
+          payoutOptionCurrencyMap.get(w.optionId) ||
+          ((w.method || '').toLowerCase().includes('upi') ? 'INR' : 'USD')
+        )
+          .trim()
+          .toUpperCase();
+
+        if (resolvedCurrency === 'INR') {
+          withdrawalStats.totalPayoutValueINR += payoutVal;
+        } else if (resolvedCurrency === 'EUR') {
+          withdrawalStats.totalPayoutValueEUR += payoutVal;
+        } else {
+          withdrawalStats.totalPayoutValueUSD += payoutVal;
+        }
       } else if (w.status === 'REJECTED' || w.status === 'CANCELLED') {
         withdrawalStats.rejectedCount += 1;
         withdrawalStats.rejectedVes += w.currencyAmount || 0;

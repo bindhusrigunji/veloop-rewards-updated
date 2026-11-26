@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'crypto';
+import { ClientSession } from 'mongoose';
 import { User, IUser } from '../models/User.js';
 import { Referral, IReferral } from '../models/Referral.js';
 import { AuditLog } from '../models/AuditLog.js';
@@ -183,7 +184,9 @@ export class ReferralService {
   static async attributeSignup(params: {
     newUser: IUser;
     referralCode: string;
+    session?: ClientSession;
   }): Promise<IReferral> {
+    const { session } = params;
     const { referrer, normalizedCode, normalizedEmail } = await this.verifyAttributionEligibility({
       referralCode: params.referralCode,
       refereeEmail: params.newUser.email,
@@ -208,29 +211,38 @@ export class ReferralService {
           rewardRuleStatus: 'PENDING_BUSINESS_RULE'
         }
       },
-      { returnDocument: 'after' }
+      {
+        returnDocument: 'after',
+        ...(session ? { session } : {})
+      }
     );
 
     if (!referral) {
       const referralId = `REF-${Date.now()}-${randomUUID().slice(0, 6).toUpperCase()}`;
-      referral = await Referral.create({
+      const docPayload = {
         referralId,
         referrerUserId: referrer.userId,
         referralCode: normalizedCode,
         refereeEmail: normalizedEmail,
         refereeUserId: params.newUser.userId,
-        status: 'REGISTERED',
+        status: 'REGISTERED' as const,
         rewardAmountVes: 0,
-        rewardRuleStatus: 'PENDING_BUSINESS_RULE',
+        rewardRuleStatus: 'PENDING_BUSINESS_RULE' as const,
         invitedAt: now,
         convertedAt: now
-      });
+      };
+      if (session) {
+        const [created] = await Referral.create([docPayload], { session });
+        referral = created;
+      } else {
+        referral = await Referral.create(docPayload);
+      }
     }
 
     params.newUser.referredByUserId = referrer.userId;
-    await params.newUser.save();
+    await params.newUser.save(session ? { session } : undefined);
 
-    await AuditLog.create({
+    const auditPayload = {
       actorId: params.newUser.userId,
       action: 'REFERRAL_ATTRIBUTED',
       targetUserId: referrer.userId,
@@ -243,7 +255,13 @@ export class ReferralService {
         rewardRuleStatus: 'PENDING_BUSINESS_RULE',
         note: 'Attribution tracked; zero VEs credited until VELOOP approves referral reward rules'
       }
-    });
+    };
+
+    if (session) {
+      await AuditLog.create([auditPayload], { session });
+    } else {
+      await AuditLog.create(auditPayload);
+    }
 
     return referral;
   }

@@ -22,8 +22,13 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
     e.preventDefault();
     if (!name || !email || !password) return;
 
-    if (password.length < 6) {
-      setErrorMsg('Password must be at least 6 characters long.');
+    if (
+      password.length < 8 ||
+      !/[A-Z]/.test(password) ||
+      !/[a-z]/.test(password) ||
+      !/[0-9]/.test(password)
+    ) {
+      setErrorMsg('Password must be 8+ characters with uppercase, lowercase, and numeric characters.');
       return;
     }
 
@@ -115,7 +120,9 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Password (min 6 characters)</label>
+              <label className="block font-bold text-slate-700 mb-1">
+                Password (min 8 chars, upper/lower/number)
+              </label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                 <input
@@ -124,7 +131,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   required
-                  minLength={6}
+                  minLength={8}
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#800020] text-xs font-medium"
                 />
               </div>
@@ -140,7 +147,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
                   type="text"
                   value={referralCode}
                   onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-                  placeholder="e.g. VEL-DEMO01"
+                  placeholder="e.g. VEL-XXXXXX"
                   maxLength={32}
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#800020] text-xs font-mono uppercase"
                 />

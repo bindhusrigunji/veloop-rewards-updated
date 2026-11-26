@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { devSandboxAuth } from '../services/api';
 import { Coins, Lock, Mail, ArrowRight, ShieldCheck, User } from 'lucide-react';
 
 interface LoginPageProps {
@@ -7,7 +8,7 @@ interface LoginPageProps {
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
-  const { login, quickLogin } = useAuth();
+  const { login, applySession } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -29,16 +30,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
     }
   };
 
-  const handleQuick = async (role: 'user' | 'admin') => {
-    setIsLoading(true);
-    setErrorMsg(null);
-    try {
-      await quickLogin(role);
-      onNavigate(role === 'admin' ? 'admin' : 'wallet');
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Quick login failed');
-    } finally {
-      setIsLoading(false);
+  const handleSandboxAccess = async (role: 'user' | 'admin') => {
+    if (import.meta.env.DEV && devSandboxAuth) {
+      setIsLoading(true);
+      setErrorMsg(null);
+      try {
+        const res = await devSandboxAuth.demoLogin(role);
+        if (res.token && res.user) {
+          await applySession(res.token, res.user);
+        }
+        onNavigate(role === 'admin' ? 'admin' : 'wallet');
+      } catch (err: any) {
+        setErrorMsg(err.message || 'Quick login failed');
+      } finally {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -64,38 +70,42 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
             </div>
           )}
 
-          {/* Quick Demo Login Helpers */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              <span>1-Click Demo Login</span>
-              <span className="text-amber-700 font-semibold lowercase">evaluation-only sandbox</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleQuick('user')}
-                disabled={isLoading}
-                className="p-2.5 rounded-xl bg-white border border-slate-300 hover:border-[#172554] hover:bg-blue-50/50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-2xs cursor-pointer disabled:opacity-50"
-              >
-                <User className="w-3.5 h-3.5 text-blue-600" />
-                <span>Demo User</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuick('admin')}
-                disabled={isLoading}
-                className="p-2.5 rounded-xl bg-white border border-slate-300 hover:border-[#800020] hover:bg-rose-50/50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-2xs cursor-pointer disabled:opacity-50"
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-[#800020]" />
-                <span>Demo Admin</span>
-              </button>
-            </div>
-          </div>
+          {/* Quick Demo Login Helpers (Build-time gated to dev only; excluded from production bundle) */}
+          {import.meta.env.DEV && (
+            <>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                  <span>1-Click Demo Login</span>
+                  <span className="text-amber-700 font-semibold lowercase">evaluation-only sandbox</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSandboxAccess('user')}
+                    disabled={isLoading}
+                    className="p-2.5 rounded-xl bg-white border border-slate-300 hover:border-[#172554] hover:bg-blue-50/50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-2xs cursor-pointer disabled:opacity-50"
+                  >
+                    <User className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Demo User</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSandboxAccess('admin')}
+                    disabled={isLoading}
+                    className="p-2.5 rounded-xl bg-white border border-slate-300 hover:border-[#800020] hover:bg-rose-50/50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-2xs cursor-pointer disabled:opacity-50"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#800020]" />
+                    <span>Demo Admin</span>
+                  </button>
+                </div>
+              </div>
 
-          <div className="relative flex items-center justify-center">
-            <div className="border-t border-slate-200 w-full" />
-            <span className="bg-[#FFF9F0] px-3 text-[11px] text-slate-400 font-medium">or email credentials</span>
-          </div>
+              <div className="relative flex items-center justify-center">
+                <div className="border-t border-slate-200 w-full" />
+                <span className="bg-[#FFF9F0] px-3 text-[11px] text-slate-400 font-medium">or email credentials</span>
+              </div>
+            </>
+          )}
 
           {/* Standard Form */}
           <form onSubmit={handleSubmit} className="space-y-4 text-xs">
@@ -107,7 +117,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="demo@veloop.test"
+                  placeholder="you@example.com"
                   required
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#172554] text-xs font-medium"
                 />

@@ -3,7 +3,7 @@ export interface User {
   name: string;
   email: string;
   role: 'user' | 'admin';
-  accountStatus: 'active' | 'suspended' | 'banned';
+  accountStatus: 'active' | 'suspended' | 'locked';
   referralCode?: string;
   referredByUserId?: string;
 }
@@ -219,6 +219,9 @@ export interface AdminAnalyticsResponse {
     pendingVes: number;
     approvedVes: number;
     rejectedVes: number;
+    totalPayoutValueINR?: number;
+    totalPayoutValueUSD?: number;
+    totalPayoutValueEUR?: number;
     byMethod: Record<string, { count: number; vesAmount: number }>;
   };
   referralPerformance: {
@@ -322,6 +325,11 @@ export const api = {
       body: JSON.stringify(body)
     }),
 
+  logout: () =>
+    request<{ success: boolean; message: string }>('/auth/logout', {
+      method: 'POST'
+    }),
+
   getMe: () => request<{ success: boolean; user: User }>('/auth/me'),
 
   // Wallet
@@ -395,6 +403,16 @@ export const api = {
       users: Array<User & { createdAt: string; wallet: WalletBalances }>;
     }>('/admin/users'),
 
+  adminUpdateUserStatus: (
+    userId: string,
+    accountStatus: 'active' | 'suspended' | 'locked',
+    reason?: string
+  ) =>
+    request<{ success: boolean; message: string; user: User }>(`/admin/users/${encodeURIComponent(userId)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ accountStatus, ...(reason ? { reason } : {}) })
+    }),
+
   adminGetWithdrawals: (status?: string) => {
     const url = status && status !== 'ALL' ? `/admin/withdrawals?status=${status}` : '/admin/withdrawals';
     return request<{ success: boolean; withdrawals: WithdrawalRecord[] }>(url);
@@ -436,8 +454,29 @@ export const api = {
       }
     ),
 
-  adminGetAuditLogs: (limit = 50) =>
-    request<{ success: boolean; logs: AuditLogItem[] }>(`/admin/audit-logs?limit=${limit}`),
+  adminGetAuditLogs: (
+    paramsOrLimit: number | { page?: number; limit?: number; action?: string; search?: string } = 50
+  ) => {
+    const searchParams = new URLSearchParams();
+    if (typeof paramsOrLimit === 'number') {
+      searchParams.append('limit', String(paramsOrLimit));
+    } else {
+      if (paramsOrLimit.page) searchParams.append('page', String(paramsOrLimit.page));
+      if (paramsOrLimit.limit) searchParams.append('limit', String(paramsOrLimit.limit));
+      if (paramsOrLimit.action && paramsOrLimit.action !== 'ALL') {
+        searchParams.append('action', paramsOrLimit.action);
+      }
+      if (paramsOrLimit.search) searchParams.append('search', paramsOrLimit.search);
+    }
+    return request<{
+      success: boolean;
+      logs: AuditLogItem[];
+      pagination?: { page: number; limit: number; total: number; totalPages: number };
+    }>(`/admin/audit-logs?${searchParams.toString()}`);
+  },
+
+  adminGetPayoutOptions: () =>
+    request<{ success: boolean; options: PayoutOption[] }>('/admin/payout-options'),
 
   adminCreatePayoutOption: (data: Partial<PayoutOption>) =>
     request<{ success: boolean; option: PayoutOption }>('/admin/payout-options', {
@@ -504,3 +543,13 @@ export const api = {
   // Health
   getHealth: () => request<HealthResponse>('/health')
 };
+
+export const devSandboxAuth = import.meta.env.DEV
+  ? {
+      demoLogin: (role: 'user' | 'admin') =>
+        request<{ success: boolean; message: string; token: string; user: User }>('/auth/demo-login', {
+          method: 'POST',
+          body: JSON.stringify({ role })
+        })
+    }
+  : null;

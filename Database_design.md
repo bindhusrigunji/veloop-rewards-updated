@@ -7,19 +7,21 @@
 ## 1. MongoDB, Mongoose & Embedded Database Architecture
 
 ### 1.1 What MongoDB Is
-MongoDB is a **NoSQL, document-oriented database** that stores application records as flexible BSON/JSON-like documents grouped into collections rather than rigid SQL tables with database-enforced foreign keys. In VELoop Rewards, MongoDB stores **seven core collections**: `users`, `wallets`, `wallettransactions`, `withdrawals`, `payoutoptions`, `auditlogs`, and `referrals`.
+MongoDB is a **NoSQL, document-oriented database** that stores application records as flexible BSON/JSON-like documents grouped into collections rather than rigid SQL tables with database-enforced foreign keys. In VELoop Rewards, MongoDB stores **nine core collections**: `users`, `wallets`, `wallettransactions`, `journalentries`, `withdrawals`, `payoutoptions`, `auditlogs`, `referrals`, and `idempotencylocks`.
 
 ### 1.2 What Mongoose Does in This Project
 The backend uses **Mongoose (`^9.12.1`)** as its Object Data Modeling (ODM) layer between Express/TypeScript services and MongoDB:
 - **Schema & Data Validation (`/server/models/*.ts`):** Enforces field types, required attributes, enum values (e.g., `role`, `accountStatus`, `currency`, `type`, `status`, `providerMode`), numeric lower bounds (`min: 0`, `min: 1`), string normalization (`email: { lowercase: true, trim: true }`), and automatic lifecycle timestamps (`createdAt`, `updatedAt`).
-- **Indexing:** Defines unique indexes on business keys (`userId`, `email`, `referralCode`, `transactionId`, `withdrawalId`, `optionId`, `referralId`), compound query indexes (`{ userId: 1, createdAt: -1 }` on transactions; `{ userId: 1, requestedAt: -1 }` on withdrawals), and partial unique indexes (`{ userId: 1, idempotencyKey: 1 }` on `withdrawals`; `refereeUserId` and active `refereeEmail` on `referrals`).
-- **Atomic Single-Document Operations (`/server/services/walletService.ts`):** Uses `Wallet.findOneAndUpdate({ userId, [currency]: { $gte: amount } }, { $inc: { [currency]: -amount } }, { returnDocument: 'after' })` so balance sufficiency checks and balance deductions occur atomically on a single `Wallet` document.
+- **Indexing:** Defines unique indexes on business keys (`userId`, `email`, `referralCode`, `transactionId`, `journalGroupId` leg keys, `withdrawalId`, `optionId`, `referralId`), compound query indexes (`{ userId: 1, createdAt: -1 }` on transactions; `{ userId: 1, requestedAt: -1 }` on withdrawals), and partial/composite unique indexes (`{ userId: 1, idempotencyKey: 1 }` on `withdrawals` & `idempotencylocks`; `refereeUserId` and active `refereeEmail` on `referrals`).
+- **Atomic Operations & `ClientSession` Transactions (`/server/utils/dbTransaction.ts` & `/server/services/*.ts`):**
+  - Single-document atomic updates in `WalletService` (`getWallet` upsert with `$setOnInsert`, `$inc` + `$gte` debit guards, and `Wallet.lastDailyClaimAt` atomic cooldown claims).
+  - Multi-document mutations (`WalletService`, `PayoutService`, `authRoutes` signup, and admin wallet adjustments) execute inside `runInTransaction()` using Mongoose `ClientSession` (`startSession` + `withTransaction`) whenever connected to a replica set (MongoDB Atlas or `MongoMemoryReplSet`, verified by `test:replset`), and apply structured compensating rollbacks when running on a standalone node (`MongoMemoryServer` sandbox).
 
 ### 1.3 How `MongoMemoryServer` Is Used
 The project includes **`mongodb-memory-server` (`^11.3.0`)** in `/server/db.ts` to run an embedded, in-memory `mongod` engine (`dbName: 'veloop_rewards'`) inside non-production Node.js runtimes (`NODE_ENV !== 'production'`):
-- **Zero-Setup Dev/Test Sandbox Runtime:** Allows the Express + Mongoose + React stack to boot locally or in isolated containers without Atlas IP allowlist access.
-- **Guarded Demo Seeding (`/server/seed/seedData.ts` & `/server.ts`):** `server.ts` calls `seedIfAllowed({ dbConnected, env })`. Both `seedIfAllowed()` and `seedInitialData()` strictly check `isProductionEnvironment(env)` (`NODE_ENV=production`) and immediately refuse to auto-seed in production (`SKIPPED_PRODUCTION_ENV`). In `development` / `test` (`NODE_ENV !== 'production'`), when `User.countDocuments() === 0`, it seeds `2` demo users (`demo@veloop.test`, `admin@veloop.test`), `1` demo wallet, `10` ledger transactions, `1` historical approved withdrawal, `1` seeded referral invite, `11` payout options, and `1` system bootstrap `AuditLog`.
-- **Automated Testing (`/test/*.ts`):** All 43 passing automated test assertions (`npm test`, `test:security`, `test:kpi`, `test:hardening`) run deterministically against `MongoMemoryServer` (`TC-23` External Atlas test remains `NOT_TESTABLE` inside the local/container runner, while `PH-09` specifically verifies that `NODE_ENV=production` blocks demo seeding across all 7 collections).
+- **Zero-Setup Dev/Test Sandbox Runtime:** Allows the Express + Mongoose + React stack to boot locally or in isolated containers without Atlas IP allowlist access. Additionally, `/test/replicaSetTransactionTests.ts` spawns an isolated `MongoMemoryReplSet` (`RS-01`–`RS-04`) to test true MongoDB replica-set `ClientSession` commit/abort transactions.
+- **Guarded Demo Seeding (`/server/seed/seedData.ts` & `/server.ts`):** `server.ts` calls `seedIfAllowed({ dbConnected, env })`. Both `seedIfAllowed()` and `seedInitialData()` strictly check `isProductionEnvironment(env)` (`NODE_ENV=production`) and immediately refuse to auto-seed in production (`SKIPPED_PRODUCTION_ENV`). In `development` / `test` (`NODE_ENV !== 'production'`), when `User.countDocuments() === 0`, it seeds `2` demo users (`demo@veloop.test`, `admin@veloop.test`), `1` demo wallet, `10` ledger transactions backed by `20` balanced `JournalEntry` legs (`10` groups), `1` historical approved withdrawal, `1` seeded referral invite, `11` payout options (including `INR`, `USD`, and `EUR` tiers), and `1` system bootstrap `AuditLog`.
+- **Automated Testing (`/test/*.ts`):** All **`61 PASS`** automated assertions (`npm test`, `test:security`, `test:kpi`, `test:hardening`, `test:p0`, `test:replset`) run deterministically against `MongoMemoryServer` / `MongoMemoryReplSet` (`TC-23` External Atlas test remains `NOT_TESTABLE` inside the local/container runner, while `PH-09` verifies `NODE_ENV=production` demo-seeding prevention and `P0-12` verifies non-destructive legacy Atlas migration).
 
 ### 1.4 When the Application Uses an External MongoDB Connection
 In `/server/db.ts` (`resolveMongoEnvConfig` & `connectDB()`), the server prioritizes canonical `process.env.MONGODB_URI` first and falls back to `process.env.MONGODB_URL` only when `MONGODB_URI` is empty/unset (while flagging `duplicateEnvVarsDetected` when both exist). It attempts an external MongoDB / Atlas connection when:
@@ -49,11 +51,11 @@ When successful, `mongoose.connect()` receives the trimmed URI unchanged (preser
 
 ### 1.8 Actual Limitations of the Current Implementation
 1. **No Persistence in Local Embedded Fallback Mode:** Local/container dev/test runs without Atlas IP access revert to ephemeral `MongoMemoryServer`.
-2. **No Multi-Document ACID Transactions (`ClientSession`):** `WalletService`, `PayoutService`, and `authRoutes` perform multi-collection writes sequentially without Mongoose `startSession()` / `withTransaction()` (standalone `MongoMemoryServer` lacks replica-set transactions).
-3. **Application-Enforced Relationships Only:** MongoDB does not enforce relational `FOREIGN KEY` constraints; cross-collection references rely on service-layer checks (`User.referralCode`, `optionId`, `transactionId`).
+2. **Standalone `MongoMemoryServer` Non-Atomic Compensating Window:** While replica sets (Atlas & `MongoMemoryReplSet`, verified by `test:replset`) execute true multi-document `ClientSession` transactions via `runInTransaction()`, single-node standalone `MongoMemoryServer` lacks oplog transactions and relies on application-level compensating rollbacks (so an abrupt OS `SIGKILL` mid-flight on a standalone dev node cannot provide native DB rollback).
+3. **Application-Enforced Relationships Only:** MongoDB does not enforce relational `FOREIGN KEY` constraints; cross-collection references rely on service-layer checks (`User.referralCode`, `optionId`, `transactionId`, `journalGroupId`).
 4. **No Data Migration on `POST /api/admin/db-reconnect`:** Stopping `MongoMemoryServer` on runtime reconnect discards in-memory session records rather than migrating them.
 5. **External Atlas Unreachable Inside Isolated Local/Container Test Runner:** Dynamic container outbound IPs fail Atlas Network Access allowlists, keeping `TC-23` `NOT_TESTABLE` inside local container runs even though hosted Render Atlas connectivity is verified `connected=true`, `persistent=true`.
-6. **Missing Production Telemetry Collections & Payment Rails:** `SessionLogs`, `TaskEvents`, `FeatureEvents`, `AdRevenue` collections and live payment gateway integrations do not exist yet (**NOT IMPLEMENTED / NOT CONNECTED**), and polymorphic `referenceId` fields lack a `referenceType` discriminator. *(Note: `referrals` / `Referral` and `Withdrawal.{payoutCurrency, providerMode, providerReferenceId}` are now implemented.)*
+6. **Missing Production Telemetry Collections & Payment Rails:** `SessionLogs`, `TaskEvents`, `FeatureEvents`, `AdRevenue` collections and live payment gateway integrations do not exist yet (**NOT IMPLEMENTED / NOT CONNECTED**), and `AuditLog.referenceId` remains descriptive via `targetType` rather than a strict `referenceType` enum (while `WalletTransaction.referenceType` is now implemented).
 
 ---
 
@@ -67,7 +69,9 @@ When successful, `mongoose.connect()` receives the trimmed URI unchanged (preser
 | `email` | `String` | `required`, `unique`, `lowercase: true`, `trim: true`, `index` | Normalized primary login email |
 | `passwordHash` | `String` | `required` | Bcrypt (cost factor 10) salted password hash |
 | `role` | `String` | `enum: ['user', 'admin']`, `default: 'user'`, `index` | Authorization role |
-| `accountStatus` | `String` | `enum: ['active', 'suspended', 'locked']`, `default: 'active'` | Account access state |
+| `accountStatus` | `String` | `enum: ['active', 'suspended', 'locked']`, `default: 'active'` | Account access state (moderated via `PATCH /api/admin/users/:id/status`) |
+| `tokenVersion` | `Number` | `required`, `default: 0` | Incremented on logout, password change, or status lock to revoke active JWTs |
+| `failedLoginAttempts` / `lockUntil` | `Number` / `Date` | `default: 0` / `default: null` | Brute-force lockout counters (`423` temporary lock after 5 failed passwords) |
 | `referralCode` | `String` | `unique`, `sparse`, `uppercase`, `trim`, `index` | Unique shareable referral code (`VEL-...`) |
 | `referredByUserId` | `String` | optional, `index` | Referring user's `userId` (`USR-...`) attributed at signup |
 | `createdAt` / `updatedAt` | `Date` | Mongoose `timestamps: true` | Record lifecycle timestamps |
@@ -81,12 +85,14 @@ When successful, `mongoose.connect()` receives the trimmed URI unchanged (preser
 | `gems` | `Number` | `required`, `default: 0`, `min: 0` | Prestige tier currency |
 | `tokens` | `Number` | `required`, `default: 0`, `min: 0` | Platform utility credits |
 | `spins` | `Number` | `required`, `default: 0`, `min: 0` | Fortune wheel mini-game turns |
+| `lastDailyClaimAt` | `Date` | optional | Atomic compare-and-set daily reward 24h cooldown timestamp |
 | `createdAt` / `updatedAt` | `Date` | Mongoose `timestamps: true` | Balance update timestamps |
 
 ### 2.3 `wallettransactions` (`WalletTransaction` Model)
 | Field | Type | Constraints & Indexes | Purpose |
 | :--- | :--- | :--- | :--- |
 | `transactionId` | `String` | `required`, `unique`, `index` | Immutable ledger ID (`TXN-...`) |
+| `journalGroupId` | `String` | optional, `index` | Foreign link to balanced `journalentries.journalGroupId` pair |
 | `userId` | `String` | `required`, `index` | Application-enforced reference to `users.userId` |
 | `currency` | `String` | `enum: ['ves', 'sves', 'gems', 'tokens', 'spins']`, `index` | Affected currency |
 | `type` | `String` | `enum: ['CREDIT', 'DEBIT']` | Ledger direction |
@@ -94,7 +100,7 @@ When successful, `mongoose.connect()` receives the trimmed URI unchanged (preser
 | `balanceBefore` | `Number` | `required`, `min: 0` | Pre-mutation balance snapshot |
 | `balanceAfter` | `Number` | `required`, `min: 0` | Post-mutation balance snapshot |
 | `source` | `String` | `required`, `index` | `REWARD`, `BONUS`, `REFERRAL`, `DAILY_REWARD`, `AD_REWARD`, `GAME_REWARD`, `ADMIN_CREDIT`, `WITHDRAWAL`, `ADMIN_DEBIT`, `CORRECTION`, `REFUND` |
-| `referenceId` | `String` | optional | Links to `withdrawalId` or campaign ID |
+| `referenceId` / `referenceType` | `String` | optional | Links to `withdrawalId`, `LEGACY_BACKFILL`, or event source discriminator |
 | `status` | `String` | `enum: ['COMPLETED', 'PENDING', 'FAILED', 'REVERSED']`, `index` | Ledger state |
 | `description` | `String` | `required` | Human-readable ledger note |
 | `metadata` | `Mixed` | default `{}` | Structured context payload |
@@ -108,7 +114,7 @@ When successful, `mongoose.connect()` receives the trimmed URI unchanged (preser
 | `method` | `String` | `required` | Payout rail (`UPI`, `PayPal`, `Amazon Gift Cards`, `Google Play Gift Cards`) |
 | `optionId` | `String` | `required` | Reference to `payoutoptions.optionId` |
 | `currency` | `String` | `default: 'ves'` | Debited wallet currency |
-| `payoutCurrency` | `String` | `required`, `default: 'USD'` | Snapshotted fiat payout currency (`INR` / `USD`) |
+| `payoutCurrency` | `String` | `enum: ['INR', 'USD', 'EUR']`, `required`, `default: 'USD'` | Snapshotted fiat payout currency (`INR` / `USD` / `EUR`) |
 | `currencyAmount` | `Number` | `required`, `min: 1` | VEs deducted/reserved |
 | `payoutAmount` | `Number` | `required`, `min: 0` | Simulated voucher face value |
 | `payoutDetails` | `Mixed` | `required` | Recipient VPA/email payload (object or normalized string wrapper) |
@@ -120,10 +126,17 @@ When successful, `mongoose.connect()` receives the trimmed URI unchanged (preser
 | `requestedAt` / `processedAt` | `Date` | timestamps | SLA & turnaround metrics |
 | **Compound Index** | `{ userId: 1, requestedAt: -1 }` | Query optimization | Fast withdrawal history listing |
 
-### 2.5 `payoutoptions`, `auditlogs`, and `referrals`
-- **`payoutoptions` (`PayoutOption`):** Unique `optionId`, indexed `methodId`, `type`, `active`. Defines simulated voucher face value, `payoutValue`, `currency` (`INR`/`USD`), `requiredAmount` (VEs), and `eligibility` (`minLevel`, `country`).
-- **`auditlogs` (`AuditLog`):** Immutable `actorId`, `action`, `targetUserId`, `targetType`, `referenceId`, `metadata`, `createdAt` (`updatedAt: false`), including `WITHDRAWAL_IDEMPOTENCY_REPLAY` and `REFERRAL_*` events.
+### 2.5 `journalentries`, `idempotencylocks`, `payoutoptions`, `auditlogs`, and `referrals`
+- **`journalentries` (`JournalEntry`):** Double-entry accounting ledger (`entryId` unique, `journalGroupId` indexed, `accountId`, `accountType`: `USER_WALLET | PLATFORM_ISSUANCE | PLATFORM_ESCROW | PLATFORM_TREASURY | PLATFORM_GAME_POOL`, `side`: `DEBIT | CREDIT`, `currency`, `amount`, `source`, `transactionId`). Every journal group balances `SUM(DEBIT) === SUM(CREDIT)` per currency.
+- **`idempotencylocks` (`IdempotencyLock`):** Lightweight lock collection (`{ userId, idempotencyKey }` unique, `withdrawalId`, `status`: `IN_PROGRESS | COMPLETED`) serializing concurrent duplicate withdrawal requests in standalone mode prior to any wallet debit (`P0-09`), complementing replica-set tx abort/replay (`RS-03`).
+- **`payoutoptions` (`PayoutOption`):** Unique `optionId`, indexed `methodId`, `type`, `active`. Defines simulated voucher face value, `payoutValue`, `currency` (`INR`/`USD`/`EUR`), `requiredAmount` (VEs), and `eligibility` (`minLevel`, `country`).
+- **`auditlogs` (`AuditLog`):** Immutable `actorId`, `action`, `targetUserId`, `targetType`, `referenceId`, `metadata`, `createdAt` (`updatedAt: false`), including `WITHDRAWAL_IDEMPOTENCY_REPLAY`, `ADMIN_USER_STATUS_UPDATED`, `LEGACY_ATLAS_MIGRATION_COMPLETED`, and `REFERRAL_*` events.
 - **`referrals` (`Referral`):** Tracks `referralId` (unique), `referrerUserId`, `referralCode`, `refereeEmail`, `refereeUserId` (partial unique), `status` (`INVITED`, `REGISTERED`, `REWARD_PENDING_RULE`, `BLOCKED`, `EXPIRED`), `rewardAmountVes` (`0`), and `rewardRuleStatus` (`PENDING_BUSINESS_RULE`).
+
+### 2.6 Non-Destructive Legacy Atlas Migration Utility (`/server/scripts/migrateLegacyAtlas.ts`)
+Pre-existing Atlas records created prior to double-entry `JournalEntry` or security defaults (`tokenVersion`, `failedLoginAttempts`, `referralCode`, `lastDailyClaimAt`) can be inspected and backfilled safely using `npm run migrate:atlas` (`P0-12` `PASS`):
+1. **Default Read-Only Dry-Run (`npm run migrate:atlas`):** Scans `User`, `Wallet`, `WalletTransaction`, `JournalEntry`, and `Withdrawal` without writing any documents; reports canonical email/referral/idempotency conflicts and `walletToLedgerDiscrepanciesBefore`.
+2. **Explicit Confirmation & Conflict Halt (`npm run migrate:atlas -- --apply --confirm-atlas-migration`):** Refuses execution without `--confirm-atlas-migration`, aborts before any writes if uniqueness conflicts exist, preserves existing `passwordHash` and `Wallet` balances untouched, backfills missing security defaults/`referralCode`/`lastDailyClaimAt`, posts balanced 2-leg `JournalEntry` pairs for legacy un-journaled transactions, synchronizes all 9 collection indexes, and records `LEGACY_ATLAS_MIGRATION_COMPLETED` in `AuditLog`.
 
 ---
 

@@ -6,6 +6,7 @@ import {
   formatPayoutDetails,
   getPayoutCurrencySymbol
 } from '../services/api';
+import { downloadCsv } from '../utils/csvExport';
 import {
   BarChart3,
   Users,
@@ -23,30 +24,6 @@ import {
   Database,
   ShieldAlert
 } from 'lucide-react';
-
-function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
-  const escapeCell = (val: string | number) => {
-    const str = String(val ?? '');
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-  const csvContent = [
-    headers.map(escapeCell).join(','),
-    ...rows.map((row) => row.map(escapeCell).join(','))
-  ].join('\n');
-
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
 
 export const AdminAnalyticsTab: React.FC = () => {
   const [analytics, setAnalytics] = useState<AdminAnalyticsResponse | null>(null);
@@ -127,6 +104,9 @@ export const AdminAnalyticsTab: React.FC = () => {
         ['Withdrawals Pending', withdrawalStats.pendingCount, `${withdrawalStats.pendingVes} VEs`, dataOrigin.classification],
         ['Withdrawals Approved', withdrawalStats.approvedCount, `${withdrawalStats.approvedVes} VEs`, dataOrigin.classification],
         ['Withdrawals Rejected', withdrawalStats.rejectedCount, `${withdrawalStats.rejectedVes} VEs`, dataOrigin.classification],
+        ['Approved Payout Value INR (KPI-40)', withdrawalStats.totalPayoutValueINR ?? 0, 'INR (APPROVED only, simulated)', dataOrigin.classification],
+        ['Approved Payout Value USD (KPI-40)', withdrawalStats.totalPayoutValueUSD ?? 0, 'USD (APPROVED only, simulated)', dataOrigin.classification],
+        ['Approved Payout Value EUR (KPI-40)', withdrawalStats.totalPayoutValueEUR ?? 0, 'EUR (APPROVED only, simulated)', dataOrigin.classification],
         ['Withdrawal Approval Rate', kpis.withdrawalApprovalRatePct, '%', dataOrigin.classification],
         ['Payout-Eligible Users Count', kpis.payoutEligibleUsersCount, `>= ${kpis.minPayoutRequiredVes ?? 'N/A'} VEs`, dataOrigin.classification],
         ['Wallet-to-User Coverage', kpis.walletToUserCoveragePct, '%', dataOrigin.classification],
@@ -594,18 +574,28 @@ export const AdminAnalyticsTab: React.FC = () => {
               )}
 
               {/* Withdrawal Funnel Summary */}
-              <div className="pt-4 border-t border-slate-100 grid grid-cols-3 gap-3 text-center text-xs">
-                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
-                  <div className="font-black text-amber-900 text-base">{analytics.withdrawalStats.pendingCount}</div>
-                  <div className="text-[10px] font-semibold text-amber-800">Pending ({analytics.withdrawalStats.pendingVes.toLocaleString()} VEs)</div>
+              <div className="pt-4 border-t border-slate-100 space-y-2.5">
+                <div className="grid grid-cols-3 gap-3 text-center text-xs">
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+                    <div className="font-black text-amber-900 text-base">{analytics.withdrawalStats.pendingCount}</div>
+                    <div className="text-[10px] font-semibold text-amber-800">Pending ({analytics.withdrawalStats.pendingVes.toLocaleString()} VEs)</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                    <div className="font-black text-emerald-900 text-base">{analytics.withdrawalStats.approvedCount}</div>
+                    <div className="text-[10px] font-semibold text-emerald-800">Approved ({analytics.withdrawalStats.approvedVes.toLocaleString()} VEs)</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200">
+                    <div className="font-black text-rose-900 text-base">{analytics.withdrawalStats.rejectedCount}</div>
+                    <div className="text-[10px] font-semibold text-rose-800">Rejected ({analytics.withdrawalStats.rejectedVes.toLocaleString()} VEs)</div>
+                  </div>
                 </div>
-                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <div className="font-black text-emerald-900 text-base">{analytics.withdrawalStats.approvedCount}</div>
-                  <div className="text-[10px] font-semibold text-emerald-800">Approved ({analytics.withdrawalStats.approvedVes.toLocaleString()} VEs)</div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200">
-                  <div className="font-black text-rose-900 text-base">{analytics.withdrawalStats.rejectedCount}</div>
-                  <div className="text-[10px] font-semibold text-rose-800">Rejected ({analytics.withdrawalStats.rejectedVes.toLocaleString()} VEs)</div>
+                <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-slate-700">Approved Payout Value (KPI-40, Sandbox):</span>
+                  <span className="font-mono font-bold text-emerald-800">
+                    ₹{(analytics.withdrawalStats.totalPayoutValueINR ?? 0).toLocaleString()} INR · $
+                    {(analytics.withdrawalStats.totalPayoutValueUSD ?? 0).toLocaleString()} USD · €
+                    {(analytics.withdrawalStats.totalPayoutValueEUR ?? 0).toLocaleString()} EUR
+                  </span>
                 </div>
               </div>
             </div>

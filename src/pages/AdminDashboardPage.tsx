@@ -11,6 +11,7 @@ import {
   getPayoutCurrencySymbol
 } from '../services/api';
 import { AdminAnalyticsTab } from '../components/AdminAnalyticsTab';
+import { downloadCsv } from '../utils/csvExport';
 import { 
   ShieldCheck, 
   Database, 
@@ -25,8 +26,11 @@ import {
   AlertTriangle,
   Gift,
   Shield,
-  BarChart3
+  BarChart3,
+  Download
 } from 'lucide-react';
+
+const PAGE_SIZE = 10;
 
 export const AdminDashboardPage: React.FC = () => {
   const { user, dbStatus, refreshDbStatus } = useAuth();
@@ -39,6 +43,8 @@ export const AdminDashboardPage: React.FC = () => {
   // Withdrawals tab state
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
   const [withdrawalFilter, setWithdrawalFilter] = useState<string>('PENDING');
+  const [withdrawalSearch, setWithdrawalSearch] = useState<string>('');
+  const [withdrawalPage, setWithdrawalPage] = useState<number>(1);
   const [selectedWithdrawalForReject, setSelectedWithdrawalForReject] = useState<WithdrawalRecord | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string>('');
   const [approvalNote, setApprovalNote] = useState<string>('');
@@ -47,6 +53,10 @@ export const AdminDashboardPage: React.FC = () => {
   // Users tab state
   const [usersList, setUsersList] = useState<Array<User & { createdAt: string; wallet: WalletBalances }>>([]);
   const [searchUser, setSearchUser] = useState<string>('');
+  const [userStatusFilter, setUserStatusFilter] = useState<'ALL' | 'active' | 'suspended' | 'locked'>('ALL');
+  const [usersPage, setUsersPage] = useState<number>(1);
+  const [updatingStatusUserId, setUpdatingStatusUserId] = useState<string | null>(null);
+  const [userStatusFeedback, setUserStatusFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Manual Credit / Debit tab state
   const [targetUserId, setTargetUserId] = useState<string>('');
@@ -59,6 +69,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   // Payout options tab state
   const [payoutOptions, setPayoutOptions] = useState<PayoutOption[]>([]);
+  const [togglingOptionId, setTogglingOptionId] = useState<string | null>(null);
   const [newOptionForm, setNewOptionForm] = useState({
     name: '',
     type: 'UPI',
@@ -69,6 +80,12 @@ export const AdminDashboardPage: React.FC = () => {
 
   // Audit logs tab state
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [auditPage, setAuditPage] = useState<number>(1);
+  const [auditTotal, setAuditTotal] = useState<number>(0);
+  const [auditTotalPages, setAuditTotalPages] = useState<number>(1);
+  const [auditActionFilter, setAuditActionFilter] = useState<string>('ALL');
+  const [auditSearch, setAuditSearch] = useState<string>('');
+
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [withdrawalFeedback, setWithdrawalFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [optionFeedback, setOptionFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -79,13 +96,22 @@ export const AdminDashboardPage: React.FC = () => {
       const [wRes, uRes, pRes, aRes] = await Promise.all([
         api.adminGetWithdrawals(withdrawalFilter),
         api.adminGetUsers(),
-        api.getPayoutOptions(),
-        api.adminGetAuditLogs(50)
+        api.adminGetPayoutOptions(),
+        api.adminGetAuditLogs({
+          page: auditPage,
+          limit: 25,
+          action: auditActionFilter,
+          search: auditSearch.trim() || undefined
+        })
       ]);
       if (wRes.success) setWithdrawals(wRes.withdrawals);
       if (uRes.success) setUsersList(uRes.users);
       if (pRes.success) setPayoutOptions(pRes.options);
-      if (aRes.success) setAuditLogs(aRes.logs);
+      if (aRes.success) {
+        setAuditLogs(aRes.logs);
+        setAuditTotal(aRes.pagination?.total ?? aRes.logs.length);
+        setAuditTotalPages(aRes.pagination?.totalPages ?? 1);
+      }
     } catch (err: any) {
       console.log('Admin data load error:', err.message);
     } finally {
@@ -95,7 +121,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   useEffect(() => {
     loadAllAdminData();
-  }, [withdrawalFilter]);
+  }, [withdrawalFilter, auditPage, auditActionFilter, auditSearch]);
 
   const handleReconnectDb = async () => {
     setIsReconnectingDb(true);
@@ -236,11 +262,102 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
-  const filteredUsers = usersList.filter(
-    (u) =>
-      u.name.toLowerCase().includes(searchUser.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchUser.toLowerCase()) ||
-      u.userId.toLowerCase().includes(searchUser.toLowerCase())
+  const handleUpdateUserStatus = async (
+    target: User,
+    newStatus: 'active' | 'suspended' | 'locked'
+  ) => {
+    setUpdatingStatusUserId(target.userId);
+    setUserStatusFeedback(null);
+    try {
+      const res = await api.adminUpdateUserStatus(target.userId, newStatus);
+      setUserStatusFeedback({
+        type: 'success',
+        message: res.message || `Updated ${target.email} to ${newStatus}`
+      });
+      await loadAllAdminData();
+    } catch (err: any) {
+      setUserStatusFeedback({ type: 'error', message: err.message || 'Status update failed' });
+    } finally {
+      setUpdatingStatusUserId(null);
+    }
+  };
+
+  const handleTogglePayoutOption = async (opt: PayoutOption) => {
+    setTogglingOptionId(opt.optionId);
+    setOptionFeedback(null);
+    try {
+      const nextActive = !opt.active;
+      const res = await api.adminUpdatePayoutOption(opt.optionId, { active: nextActive });
+      if (res.success) {
+        setOptionFeedback({
+          type: 'success',
+          message: `${opt.name} is now ${nextActive ? 'ACTIVE' : 'INACTIVE'}.`
+        });
+        await loadAllAdminData();
+      }
+    } catch (err: any) {
+      setOptionFeedback({ type: 'error', message: `Error updating option: ${err.message}` });
+    } finally {
+      setTogglingOptionId(null);
+    }
+  };
+
+  const filteredWithdrawals = withdrawals.filter((w) => {
+    const q = withdrawalSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      w.withdrawalId.toLowerCase().includes(q) ||
+      w.userId.toLowerCase().includes(q) ||
+      (w.user?.name || '').toLowerCase().includes(q) ||
+      (w.user?.email || '').toLowerCase().includes(q) ||
+      w.method.toLowerCase().includes(q) ||
+      formatPayoutDetails(w.payoutDetails).toLowerCase().includes(q)
+    );
+  });
+  const totalWithdrawalPages = Math.max(1, Math.ceil(filteredWithdrawals.length / PAGE_SIZE));
+  const safeWithdrawalPage = Math.min(withdrawalPage, totalWithdrawalPages);
+  const paginatedWithdrawals = filteredWithdrawals.slice(
+    (safeWithdrawalPage - 1) * PAGE_SIZE,
+    safeWithdrawalPage * PAGE_SIZE
+  );
+
+  const handleExportAdminWithdrawalsCsv = () => {
+    downloadCsv(
+      `veloop_admin_withdrawals_${withdrawalFilter.toLowerCase()}_${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Withdrawal ID', 'User ID', 'User Name', 'Method', 'Payout Currency', 'Payout Amount', 'VEs Reserved', 'Recipient', 'Status', 'Provider Mode', 'Requested At'],
+      filteredWithdrawals.map((w) => [
+        w.withdrawalId,
+        w.userId,
+        w.user?.name || w.userId,
+        w.method,
+        w.payoutCurrency || w.currency,
+        w.payoutAmount,
+        w.currencyAmount,
+        formatPayoutDetails(w.payoutDetails),
+        w.status,
+        w.providerMode || 'SANDBOX_SIMULATED',
+        new Date(w.requestedAt).toISOString()
+      ])
+    );
+  };
+
+  const filteredUsers = usersList.filter((u) => {
+    if (userStatusFilter !== 'ALL' && u.accountStatus !== userStatusFilter) {
+      return false;
+    }
+    const q = searchUser.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      u.name.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q) ||
+      u.userId.toLowerCase().includes(q)
+    );
+  });
+  const totalUsersPages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
+  const safeUsersPage = Math.min(usersPage, totalUsersPages);
+  const paginatedUsers = filteredUsers.slice(
+    (safeUsersPage - 1) * PAGE_SIZE,
+    safeUsersPage * PAGE_SIZE
   );
 
   return (
@@ -363,7 +480,7 @@ export const AdminDashboardPage: React.FC = () => {
           }`}
         >
           <Clock className="w-3.5 h-3.5 text-[#F4C542]" />
-          <span>Withdrawals Review ({withdrawals.filter(w => w.status === 'PENDING').length})</span>
+          <span>Withdrawals Review ({withdrawals.filter(w => w.status === 'PENDING' || w.status === 'PROCESSING').length})</span>
         </button>
 
         <button
@@ -445,24 +562,54 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           )}
 
-          <div className="flex items-center gap-2">
-            {['PENDING', 'APPROVED', 'REJECTED', 'ALL'].map((st) => (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {['PENDING', 'PROCESSING', 'APPROVED', 'REJECTED', 'ALL'].map((st) => (
+                <button
+                  key={st}
+                  onClick={() => {
+                    setWithdrawalFilter(st);
+                    setWithdrawalPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    withdrawalFilter === st ? 'bg-[#800020] text-white' : 'bg-white border text-slate-700'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={withdrawalSearch}
+                  onChange={(e) => {
+                    setWithdrawalSearch(e.target.value);
+                    setWithdrawalPage(1);
+                  }}
+                  placeholder="Search ID, user, method, target..."
+                  className="pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#172554]"
+                />
+              </div>
               <button
-                key={st}
-                onClick={() => setWithdrawalFilter(st)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                  withdrawalFilter === st ? 'bg-[#800020] text-white' : 'bg-white border text-slate-700'
-                }`}
+                type="button"
+                onClick={handleExportAdminWithdrawalsCsv}
+                disabled={filteredWithdrawals.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#172554] hover:bg-blue-900 text-white text-xs font-bold cursor-pointer disabled:opacity-40"
               >
-                {st}
+                <Download className="w-3.5 h-3.5 text-[#F4C542]" />
+                <span>Export CSV</span>
               </button>
-            ))}
+            </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-            {withdrawals.length === 0 ? (
+            {filteredWithdrawals.length === 0 ? (
               <div className="p-12 text-center text-slate-400 text-xs">
-                No withdrawals in {withdrawalFilter} status.
+                No withdrawals match {withdrawalFilter} status{withdrawalSearch.trim() ? ` and "${withdrawalSearch.trim()}"` : ''}.
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -480,7 +627,7 @@ export const AdminDashboardPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-slate-700">
-                    {withdrawals.map((w) => (
+                    {paginatedWithdrawals.map((w) => (
                       <tr key={w.withdrawalId} className="hover:bg-slate-50">
                         <td className="py-3.5 px-6">
                           <div className="font-mono font-bold text-slate-900">{w.withdrawalId}</div>
@@ -542,6 +689,32 @@ export const AdminDashboardPage: React.FC = () => {
                     ))}
                   </tbody>
                 </table>
+                {totalWithdrawalPages > 1 && (
+                  <div className="px-6 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+                    <span>
+                      Showing {(safeWithdrawalPage - 1) * PAGE_SIZE + 1}–{Math.min(safeWithdrawalPage * PAGE_SIZE, filteredWithdrawals.length)} of {filteredWithdrawals.length}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={safeWithdrawalPage <= 1}
+                        onClick={() => setWithdrawalPage((p) => Math.max(1, p - 1))}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        Prev
+                      </button>
+                      <span className="font-mono font-bold">Page {safeWithdrawalPage} / {totalWithdrawalPages}</span>
+                      <button
+                        type="button"
+                        disabled={safeWithdrawalPage >= totalWithdrawalPages}
+                        onClick={() => setWithdrawalPage((p) => Math.min(totalWithdrawalPages, p + 1))}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold cursor-pointer disabled:opacity-40"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -609,21 +782,60 @@ export const AdminDashboardPage: React.FC = () => {
       {/* Tab 2: Users & Wallets */}
       {activeTab === 'users' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="relative w-full max-w-sm">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchUser}
-                onChange={(e) => setSearchUser(e.target.value)}
-                placeholder="Search user by name, email, or user ID..."
-                className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#172554]"
-              />
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-3 flex-1">
+              <div className="relative w-full max-w-sm">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={searchUser}
+                  onChange={(e) => {
+                    setSearchUser(e.target.value);
+                    setUsersPage(1);
+                  }}
+                  placeholder="Search user by name, email, or user ID..."
+                  className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-[#172554]"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                {(['ALL', 'active', 'suspended', 'locked'] as const).map((st) => (
+                  <button
+                    key={st}
+                    onClick={() => {
+                      setUserStatusFilter(st);
+                      setUsersPage(1);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold uppercase cursor-pointer ${
+                      userStatusFilter === st
+                        ? 'bg-[#172554] text-white'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
             </div>
             <span className="text-xs text-slate-500">
-              Total registered accounts: <strong className="text-slate-900">{usersList.length}</strong>
+              Showing <strong className="text-slate-900">{filteredUsers.length}</strong> of{' '}
+              <strong className="text-slate-900">{usersList.length}</strong> accounts
             </span>
           </div>
+
+          {userStatusFeedback && (
+            <div className={`p-3.5 rounded-xl text-xs flex items-center gap-2 border ${
+              userStatusFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                : 'bg-rose-50 border-rose-300 text-rose-900'
+            }`}>
+              {userStatusFeedback.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-rose-600" />
+              )}
+              <span>{userStatusFeedback.message}</span>
+            </div>
+          )}
 
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
             <div className="overflow-x-auto">
@@ -638,59 +850,132 @@ export const AdminDashboardPage: React.FC = () => {
                     <th className="py-3 px-4">Gems</th>
                     <th className="py-3 px-4">Tokens</th>
                     <th className="py-3 px-4">Spins</th>
-                    <th className="py-3 px-6 text-right">Quick Select</th>
+                    <th className="py-3 px-6 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {filteredUsers.map((u) => (
-                    <tr key={u.userId} className="hover:bg-slate-50">
-                      <td className="py-3.5 px-6">
-                        <div className="font-bold text-slate-900">{u.name}</div>
-                        <div className="text-[10px] text-slate-400">{u.email}</div>
-                        <div className="text-[10px] font-mono text-slate-500">{u.userId}</div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          u.role === 'admin' ? 'bg-[#800020] text-amber-200' : 'bg-slate-100 text-slate-700'
-                        }`}>
-                          {u.role.toUpperCase()}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                          {u.accountStatus}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-4 font-bold text-[#800020]">
-                        {u.wallet?.ves?.toLocaleString() ?? 0}
-                      </td>
-                      <td className="py-3.5 px-4 font-semibold text-blue-700">
-                        {u.wallet?.sves?.toLocaleString() ?? 0}
-                      </td>
-                      <td className="py-3.5 px-4 font-semibold text-purple-700">
-                        {u.wallet?.gems?.toLocaleString() ?? 0}
-                      </td>
-                      <td className="py-3.5 px-4 font-semibold text-amber-700">
-                        {u.wallet?.tokens?.toLocaleString() ?? 0}
-                      </td>
-                      <td className="py-3.5 px-4 font-semibold text-slate-900">
-                        {u.wallet?.spins ?? 0}
-                      </td>
-                      <td className="py-3.5 px-6 text-right">
-                        <button
-                          onClick={() => {
-                            setTargetUserId(u.userId);
-                            setActiveTab('wallet_action');
-                          }}
-                          className="px-3 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs cursor-pointer"
-                        >
-                          Credit / Debit
-                        </button>
+                  {paginatedUsers.map((u) => {
+                    const statusBadgeClass =
+                      u.accountStatus === 'active'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : u.accountStatus === 'suspended'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-rose-100 text-rose-800';
+                    const isSelf = u.userId === user?.userId;
+                    const isUpdating = updatingStatusUserId === u.userId;
+
+                    return (
+                      <tr key={u.userId} className="hover:bg-slate-50">
+                        <td className="py-3.5 px-6">
+                          <div className="font-bold text-slate-900">{u.name}</div>
+                          <div className="text-[10px] text-slate-400">{u.email}</div>
+                          <div className="text-[10px] font-mono text-slate-500">{u.userId}</div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            u.role === 'admin' ? 'bg-[#800020] text-amber-200' : 'bg-slate-100 text-slate-700'
+                          }`}>
+                            {u.role.toUpperCase()}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${statusBadgeClass}`}>
+                            {u.accountStatus}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 font-bold text-[#800020]">
+                          {u.wallet?.ves?.toLocaleString() ?? 0}
+                        </td>
+                        <td className="py-3.5 px-4 font-semibold text-blue-700">
+                          {u.wallet?.sves?.toLocaleString() ?? 0}
+                        </td>
+                        <td className="py-3.5 px-4 font-semibold text-purple-700">
+                          {u.wallet?.gems?.toLocaleString() ?? 0}
+                        </td>
+                        <td className="py-3.5 px-4 font-semibold text-amber-700">
+                          {u.wallet?.tokens?.toLocaleString() ?? 0}
+                        </td>
+                        <td className="py-3.5 px-4 font-semibold text-slate-900">
+                          {u.wallet?.spins ?? 0}
+                        </td>
+                        <td className="py-3.5 px-6 text-right">
+                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                            <button
+                              onClick={() => {
+                                setTargetUserId(u.userId);
+                                setActiveTab('wallet_action');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] cursor-pointer"
+                            >
+                              Credit / Debit
+                            </button>
+                            {u.accountStatus !== 'active' && (
+                              <button
+                                disabled={isUpdating}
+                                onClick={() => handleUpdateUserStatus(u, 'active')}
+                                className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                              >
+                                Activate
+                              </button>
+                            )}
+                            {u.accountStatus !== 'suspended' && !isSelf && (
+                              <button
+                                disabled={isUpdating}
+                                onClick={() => handleUpdateUserStatus(u, 'suspended')}
+                                className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                              >
+                                Suspend
+                              </button>
+                            )}
+                            {u.accountStatus !== 'locked' && !isSelf && (
+                              <button
+                                disabled={isUpdating}
+                                onClick={() => handleUpdateUserStatus(u, 'locked')}
+                                className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                              >
+                                Lock
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {paginatedUsers.length === 0 && (
+                    <tr>
+                      <td colSpan={9} className="py-8 text-center text-slate-400">
+                        No users match the current search or status filter.
                       </td>
                     </tr>
-                  ))}
+                  )}
                 </tbody>
               </table>
+              {totalUsersPages > 1 && (
+                <div className="px-6 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+                  <span>
+                    Showing {(safeUsersPage - 1) * PAGE_SIZE + 1}–{Math.min(safeUsersPage * PAGE_SIZE, filteredUsers.length)} of {filteredUsers.length}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={safeUsersPage <= 1}
+                      onClick={() => setUsersPage((p) => Math.max(1, p - 1))}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold cursor-pointer disabled:opacity-40"
+                    >
+                      Prev
+                    </button>
+                    <span className="font-mono font-bold">Page {safeUsersPage} / {totalUsersPages}</span>
+                    <button
+                      type="button"
+                      disabled={safeUsersPage >= totalUsersPages}
+                      onClick={() => setUsersPage((p) => Math.min(totalUsersPages, p + 1))}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold cursor-pointer disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -868,9 +1153,9 @@ export const AdminDashboardPage: React.FC = () => {
                   className="w-full p-2 rounded-lg border border-slate-300"
                 >
                   <option value="UPI">UPI Direct</option>
-                  <option value="PAYPAL">PayPal Cash</option>
-                  <option value="AMAZON_GIFT_CARD">Amazon Gift Card</option>
-                  <option value="GOOGLE_PLAY_GIFT_CARD">Google Play Gift Card</option>
+                  <option value="PayPal">PayPal Cash</option>
+                  <option value="Amazon Gift Cards">Amazon Gift Cards</option>
+                  <option value="Google Play Gift Cards">Google Play Gift Cards</option>
                 </select>
               </div>
 
@@ -921,21 +1206,63 @@ export const AdminDashboardPage: React.FC = () => {
 
           {/* Existing Options List */}
           <div className="lg:col-span-2 space-y-3">
-            <h3 className="font-bold text-[#172554] text-sm">Active Payout Vouchers ({payoutOptions.length})</h3>
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-[#172554] text-sm">
+                Configured Payout Vouchers ({payoutOptions.length})
+              </h3>
+              <span className="text-[11px] text-slate-500">
+                Active: {payoutOptions.filter((o) => o.active).length} · Inactive: {payoutOptions.filter((o) => !o.active).length}
+              </span>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {payoutOptions.map((opt) => (
-                <div key={opt.optionId} className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs space-y-2">
-                  <div className="flex items-center justify-between">
+                <div
+                  key={opt.optionId}
+                  className={`bg-white p-4 rounded-xl border shadow-2xs space-y-2 ${
+                    opt.active ? 'border-slate-200' : 'border-slate-200 bg-slate-50 opacity-80'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-slate-900 text-xs">{opt.name}</span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        opt.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
+                      }`}
+                    >
                       {opt.active ? 'ACTIVE' : 'INACTIVE'}
                     </span>
                   </div>
                   <div className="text-xs text-slate-500 flex justify-between">
-                    <span>Value: <strong className="text-slate-900">{opt.currency === 'INR' ? '₹' : '$'}{opt.payoutValue}</strong></span>
-                    <span>Cost: <strong className="text-[#800020]">{opt.requiredAmount.toLocaleString()} VEs</strong></span>
+                    <span>
+                      Value:{' '}
+                      <strong className="text-slate-900">
+                        {getPayoutCurrencySymbol(opt.type, opt.currency, opt.optionId)}
+                        {opt.payoutValue} {opt.currency}
+                      </strong>
+                    </span>
+                    <span>
+                      Cost: <strong className="text-[#800020]">{opt.requiredAmount.toLocaleString()} VEs</strong>
+                    </span>
                   </div>
-                  <div className="text-[10px] font-mono text-slate-400 truncate">ID: {opt.optionId}</div>
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                    <span className="text-[10px] font-mono text-slate-400 truncate">ID: {opt.optionId}</span>
+                    <button
+                      type="button"
+                      disabled={togglingOptionId === opt.optionId}
+                      onClick={() => handleTogglePayoutOption(opt)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
+                        opt.active
+                          ? 'bg-amber-50 hover:bg-amber-100 text-amber-800'
+                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                      }`}
+                    >
+                      {togglingOptionId === opt.optionId
+                        ? 'Saving...'
+                        : opt.active
+                        ? 'Deactivate'
+                        : 'Activate'}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -946,12 +1273,52 @@ export const AdminDashboardPage: React.FC = () => {
       {/* Tab 5: Audit Trail */}
       {activeTab === 'audit_logs' && (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="font-bold text-[#172554] text-sm flex items-center gap-2">
-              <Shield className="w-4 h-4 text-emerald-600" />
-              <span>Immutable System Audit Trail (Last 50 Events)</span>
-            </h3>
-            <span className="text-xs text-slate-400">Read-only regulatory compliance logs</span>
+          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-bold text-[#172554] text-sm flex items-center gap-2">
+                <Shield className="w-4 h-4 text-emerald-600" />
+                <span>Immutable System Audit Trail ({auditTotal} Events)</span>
+              </h3>
+              <span className="text-[11px] text-slate-400">Read-only compliance & administrative event log</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <select
+                value={auditActionFilter}
+                onChange={(e) => {
+                  setAuditActionFilter(e.target.value);
+                  setAuditPage(1);
+                }}
+                className="px-2.5 py-1.5 rounded-xl border border-slate-300 bg-slate-50 font-semibold"
+              >
+                <option value="ALL">All Actions</option>
+                <option value="USER_REGISTERED">USER_REGISTERED</option>
+                <option value="USER_LOGOUT">USER_LOGOUT</option>
+                <option value="USER_PASSWORD_CHANGED">USER_PASSWORD_CHANGED</option>
+                <option value="ADMIN_USER_STATUS_UPDATED">ADMIN_USER_STATUS_UPDATED</option>
+                <option value="ADMIN_WALLET_CREDIT">ADMIN_WALLET_CREDIT</option>
+                <option value="ADMIN_WALLET_DEBIT">ADMIN_WALLET_DEBIT</option>
+                <option value="WITHDRAWAL_REQUESTED">WITHDRAWAL_REQUESTED</option>
+                <option value="WITHDRAWAL_APPROVED">WITHDRAWAL_APPROVED</option>
+                <option value="WITHDRAWAL_REJECTED_REFUNDED">WITHDRAWAL_REJECTED_REFUNDED</option>
+                <option value="WITHDRAWAL_IDEMPOTENCY_REPLAY">WITHDRAWAL_IDEMPOTENCY_REPLAY</option>
+                <option value="PAYOUT_OPTION_CREATED">PAYOUT_OPTION_CREATED</option>
+                <option value="PAYOUT_OPTION_UPDATED">PAYOUT_OPTION_UPDATED</option>
+                <option value="LEGACY_ATLAS_MIGRATION_COMPLETED">LEGACY_ATLAS_MIGRATION_COMPLETED</option>
+              </select>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={auditSearch}
+                  onChange={(e) => {
+                    setAuditSearch(e.target.value);
+                    setAuditPage(1);
+                  }}
+                  placeholder="Filter actor, target, ref..."
+                  className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50"
+                />
+              </div>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -986,9 +1353,40 @@ export const AdminDashboardPage: React.FC = () => {
                     </td>
                   </tr>
                 ))}
+                {auditLogs.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-slate-400">
+                      No audit logs match the current action or search filter.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
+          {auditTotalPages > 1 && (
+            <div className="px-6 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+              <span>Total matching events: {auditTotal}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={auditPage <= 1}
+                  onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold cursor-pointer disabled:opacity-40"
+                >
+                  Prev
+                </button>
+                <span className="font-mono font-bold">Page {auditPage} / {auditTotalPages}</span>
+                <button
+                  type="button"
+                  disabled={auditPage >= auditTotalPages}
+                  onClick={() => setAuditPage((p) => Math.min(auditTotalPages, p + 1))}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold cursor-pointer disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

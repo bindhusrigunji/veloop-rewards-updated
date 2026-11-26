@@ -79,7 +79,7 @@
 | **KPI-37** | Approved Withdrawals Count & VEs | Successfully approved payouts | `COUNT/SUM(Withdrawal WHERE status='APPROVED')` | `Withdrawal.status`, `currencyAmount` | Count + VEs | Verified (`withdrawalStats.approvedCount`, `approvedVes`). | **Validated** |
 | **KPI-38** | Rejected Withdrawals & Refunded VEs | Rejected payouts automatically refunded | `COUNT/SUM(Withdrawal WHERE status='REJECTED')` | `Withdrawal.status`, `currencyAmount` | Count + VEs | Verified in `TC-17` and `withdrawalStats`. | **Validated** |
 | **KPI-39** | Withdrawal Approval Rate (%) | Share of decided withdrawals approved | `(Approved / (Approved + Rejected)) * 100` | `Withdrawal.status` | Percentage | Verified in `kpis.withdrawalApprovalRatePct`. Confirm whether `CANCELLED` counts in denominator. | **Needs Business Confirmation** |
-| **KPI-40** | Total Cash Disbursed by Currency (INR/USD) | Actual fiat payout obligation approved | `GROUP BY Withdrawal.payoutCurrency -> SUM(payoutAmount WHERE status='APPROVED')` | `Withdrawal.payoutAmount`, `Withdrawal.payoutCurrency`, `PayoutOption.currency` | INR & USD totals | `Withdrawal.payoutCurrency` (`INR`/`USD`) is now persisted on submission (`PH-04`). `totalPayoutValueINR`/`USD` remain stubbed at `0` in `AnalyticsService` pending Finance currency-consolidation sign-off (legacy imports still join `PayoutOption`). | **Needs Business Confirmation** |
+| **KPI-40** | Total Cash Disbursed by Currency (INR/USD/EUR) | Actual fiat payout obligation approved | `GROUP BY Withdrawal.payoutCurrency -> SUM(payoutAmount WHERE status='APPROVED')` | `Withdrawal.payoutAmount`, `Withdrawal.payoutCurrency`, `PayoutOption.currency` | `totalPayoutValueINR`, `totalPayoutValueUSD`, `totalPayoutValueEUR` | `KPI-40` is actively aggregated in `GET /api/admin/analytics` (`totalPayoutValueINR`, `totalPayoutValueUSD`, `totalPayoutValueEUR` for `APPROVED` withdrawals with fallback to `PayoutOption.currency`; verified by `KPI-TEST-01` & `KPI-TEST-07`); consolidating mixed fiat totals into a single USD currency figure still awaits Finance FX confirmation. | **Needs Business Confirmation** |
 | **KPI-41** | Average Withdrawal Processing SLA | Mean duration from request to admin decision | `AVG(processedAt - requestedAt WHERE processedAt != null)` | `Withdrawal.requestedAt`, `processedAt` | Hours / Minutes | Validated schema fields exist; confirm SLA target threshold (e.g., `< 24h`) with operations team. | **Needs Business Confirmation** |
 
 ---
@@ -498,14 +498,14 @@
     - **Implementation & Testability:** **Implemented (`kpis.withdrawalApprovalRatePct`) & Testable**; classification remains **Needs Business Confirmation**.
     - **Validation & Limitations:** Because `/server/services/analyticsService.ts` adds `CANCELLED` withdrawals to `rejectedCount`, user cancellations dilute the approval rate unless separated.
 
-39. **KPI-40 — Total Cash Disbursed by Currency (INR/USD)** *(Stubbed Pending Stakeholder Consolidation Rules)*
-    - **Definition:** Total approved fiat disbursement obligation grouped by payout currency (`INR`, `USD`).
-    - **Formula:** Canonical: `GROUP BY Withdrawal.payoutCurrency -> SUM(Withdrawal.payoutAmount WHERE Withdrawal.status === 'APPROVED')`. Current API code (`analyticsService.ts`): initializes `totalPayoutValueINR: 0, totalPayoutValueUSD: 0` pending stakeholder accounting sign-off.
-    - **Source Collection & Fields:** `Withdrawal.{payoutCurrency, optionId, payoutAmount, status, requestedAt}`.
+39. **KPI-40 — Total Cash Disbursed by Currency (INR/USD/EUR)** *(Implemented Per-Currency in `GET /api/admin/analytics`; Consolidated FX Pending)*
+    - **Definition:** Total approved fiat disbursement obligation grouped by payout currency (`INR`, `USD`, `EUR`).
+    - **Formula:** `GROUP BY (w.payoutCurrency || payoutOptionCurrencyMap[w.optionId]) -> SUM(w.payoutAmount WHERE w.status === 'APPROVED')`.
+    - **Source Collection & Fields:** `Withdrawal.{payoutCurrency, optionId, payoutAmount, status, requestedAt}`, `PayoutOption.{optionId, currency}`.
     - **Date Range & Filters:** `startDate`–`endDate` on `Withdrawal.requestedAt`.
-    - **Simulated Demo Sample:** `Withdrawal.payoutCurrency` is now persisted (`WTH-HIST-001` = `'INR'`, `payoutAmount: 250`), while `totalPayoutValueINR` / `totalPayoutValueUSD` intentionally remain withheld (`0`) until Finance confirms settlement FX/consolidation rules.
-    - **Implementation & Testability:** **`Withdrawal.payoutCurrency` Schema Implemented**; API aggregation withheld pending VELOOP Finance sign-off.
-    - **Validation & Limitations:** Legacy pre-upgrade records (if imported externally) still require joining `PayoutOption.currency`.
+    - **Simulated Demo Sample:** `WTH-HIST-001` (`status: 'APPROVED'`, `payoutCurrency: 'INR'`, `payoutAmount: 250`) $\rightarrow$ `totalPayoutValueINR: 250`, `totalPayoutValueUSD: 0`, `totalPayoutValueEUR: 0` (excluding `PENDING` and `REJECTED` requests).
+    - **Implementation & Testability:** **Implemented (`withdrawalStats.totalPayoutValueINR`, `totalPayoutValueUSD`, `totalPayoutValueEUR`) & Testable (`KPI-TEST-01`, `KPI-TEST-07`)**; classification remains **Needs Business Confirmation** solely for cross-currency FX consolidation into a single USD corporate total.
+    - **Validation & Limitations:** Legacy rows without `Withdrawal.payoutCurrency` safely fall back to `PayoutOption.currency` via lookup map.
 
 40. **KPI-41 — Average Withdrawal Processing SLA** *(Missing in Analytics API)*
     - **Definition:** Mean elapsed time from withdrawal request to admin decision.
@@ -539,18 +539,19 @@
 - **Not Testable (`6`):** `KPI-06`, `KPI-07`, `KPI-08`, `KPI-10`, `KPI-27`, `KPI-46`
 
 ### Implementation Coverage & Verified Test Evidence
-- **Implemented directly in `GET /api/admin/analytics` (`31` of `46` KPIs):**
+- **Implemented directly in `GET /api/admin/analytics` (`32` of `46` KPIs):**
   - **All `28` Validated KPIs (`100%` of Validated):** `KPI-01`, `03`, `04`, `11`, `12`, `13`, `14`, `15`, `18`, `19`, `22`, `23`, `24`, `25`, `28`, `29`, `30`, `31`, `33`, `34`, `35`, `36`, `37`, `38`, `42`, `43`, `44`, `45`.
-  - **Needs Business Confirmation (`3`):** `KPI-02`, `21`, `39` (preserved without altering stakeholder-dependent definitions; `KPI-21` enforces `status === 'COMPLETED'`).
-- **Remaining Pending-Confirmation Calculations (`9` Schema-Backed / Stubbed KPIs intentionally withheld until VELOOP rules are confirmed):**
-  - **Stubbed at `0` (`1` KPI):** `KPI-40` (`totalPayoutValueINR` and `totalPayoutValueUSD` remain `0` pending VELOOP Finance currency consolidation rules; `Withdrawal.payoutCurrency` snapshot is now stored).
+  - **Needs Business Confirmation (`4` Implemented):** `KPI-02`, `21`, `39`, `40` (preserved cleanly pending stakeholder confirmation; `KPI-21` enforces `status === 'COMPLETED'` and `KPI-40` separates per-currency `INR`, `USD`, and `EUR` approved payout obligations cleanly without mixing currencies).
+- **Remaining Pending-Confirmation Calculations (`8` Schema-Backed KPIs intentionally withheld until VELOOP rules are confirmed):**
   - **Unimplemented Pending Stakeholder Definitions (`8` KPIs):** `KPI-05`, `KPI-09`, `KPI-16`, `KPI-17`, `KPI-20`, `KPI-26`, `KPI-32`, `KPI-41`.
 - **Not Testable (`6` KPIs — Missing Telemetry / External Feeds):** `KPI-06`, `07`, `08`, `10`, `27`, `46`.
-- **Executed Automated Verification Evidence (Local/Container `MongoMemoryServer` Runner — **`43 PASS | 0 FAIL | 1 NOT_TESTABLE`**):**
+- **Executed Automated Verification Evidence (Local/Container Runner — **`61 PASS | 0 FAIL | 1 NOT_TESTABLE`**):**
   - `npm test` (`tsx test/runTests.ts`): **`TOTAL: 23 | PASS: 22 | FAIL: 0 | NOT_TESTABLE: 1`** (`TC-19` `PASS`; `TC-23` `NOT_TESTABLE` inside container).
-  - `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`): **`TOTAL: 6 | PASS: 6 | FAIL: 0`**.
-  - `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`): **`TOTAL: 6 | PASS: 6 | FAIL: 0`**.
+  - `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`): **`TOTAL: 7 | PASS: 7 | FAIL: 0`** (`WS-01`–`WS-07`).
+  - `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`): **`TOTAL: 7 | PASS: 7 | FAIL: 0`** (`KPI-TEST-01`–`KPI-TEST-07`, including `KPI-40`).
   - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): **`TOTAL: 9 | PASS: 9 | FAIL: 0`** (`PH-01`–`PH-09`, including `NODE_ENV=production` seeding guard).
+  - `npm run test:p0` (`tsx test/p0ReliabilitySecurityTests.ts`): **`TOTAL: 12 | PASS: 12 | FAIL: 0`** (`P0-01`–`P0-12`).
+  - `npm run test:replset` (`tsx test/replicaSetTransactionTests.ts`): **`TOTAL: 4 | PASS: 4 | FAIL: 0`** (`RS-01`–`RS-04`).
   - `npm run lint` (`tsc --noEmit`) & `npm run build` (`vite build`): both completed with exit code `0`.
 - **Hosted Deployment & Remaining Limitations:**
   - Hosted Render + MongoDB Atlas connection is verified healthy (`connected: true`, `persistent: true`) preserving `SIMULATED_DEMO_DATA` with `NODE_ENV=production` auto-seeding disabled; however, all wallet, payout, withdrawal, and analytics metrics remain strictly **`SIMULATED_DEMO_DATA`**.

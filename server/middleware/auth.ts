@@ -36,13 +36,27 @@ export async function authenticateToken(
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: string; email: string };
+    const decoded = jwt.verify(token, JWT_SECRET) as {
+      userId: string;
+      email: string;
+      tokenVersion?: number;
+    };
     const user = await User.findOne({ userId: decoded.userId });
 
     if (!user) {
       res.status(401).json({
         success: false,
         message: 'Invalid session or user no longer exists'
+      });
+      return;
+    }
+
+    const tokenVersion = typeof decoded.tokenVersion === 'number' ? decoded.tokenVersion : 0;
+    const currentVersion = typeof user.tokenVersion === 'number' ? user.tokenVersion : 0;
+    if (tokenVersion !== currentVersion) {
+      res.status(401).json({
+        success: false,
+        message: 'Session has been revoked or expired. Please sign in again.'
       });
       return;
     }

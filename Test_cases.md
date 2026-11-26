@@ -1,8 +1,8 @@
 # VELoop Rewards – Test Cases Specification (23 Automated Cases)
 
-**Test Runner:** `tsx test/runTests.ts` (`npm test`), complemented by `npm run test:security`, `npm run test:kpi`, and `npm run test:hardening`  
-**Target Stack:** Express HTTP API (`createApp()`) + Mongoose + MongoDB (`MongoMemoryServer` fallback in local/container dev & test; Atlas persistent DB in production)  
-**Latest Verified Status:** `43 PASS · 0 FAIL · 1 NOT_TESTABLE` (`TC-23` remains `NOT_TESTABLE` inside local/container runner; externally, Render deployment is verified connected to MongoDB Atlas with `connected=true`, `persistent=true`, existing Atlas demo records preserved, and `NODE_ENV=production` seeding guard active). All wallet rewards, payouts, withdrawals, and analytics are `SIMULATED_DEMO_DATA`; real payment integrations and actual VELOOP production data remain **NOT IMPLEMENTED / NOT CONNECTED**.
+**Test Runner:** `tsx test/runTests.ts` (`npm test`), complemented by `npm run test:security`, `npm run test:kpi`, `npm run test:hardening`, `npm run test:p0`, and `npm run test:replset`  
+**Target Stack:** Express HTTP API (`createApp()`) + Mongoose + MongoDB (`MongoMemoryServer` / `MongoMemoryReplSet` in local/container dev & test; Atlas persistent DB in production)  
+**Latest Verified Status:** `61 PASS · 0 FAIL · 1 NOT_TESTABLE` (`npm test`: `22 PASS`, `TC-19` **PASS**, `TC-23` `NOT_TESTABLE` inside container; `test:security`: `7 PASS`; `test:kpi`: `7 PASS`; `test:hardening`: `9 PASS`; `test:p0`: `12 PASS`; `test:replset`: `4 PASS`; externally, Render deployment is verified connected to MongoDB Atlas with `connected=true`, `persistent=true`, existing Atlas demo records preserved, and `NODE_ENV=production` seeding guard active). All wallet rewards, payouts, withdrawals, and analytics are `SIMULATED_DEMO_DATA`; real payment integrations and actual VELOOP production data remain **NOT IMPLEMENTED / NOT CONNECTED**.
 
 ---
 

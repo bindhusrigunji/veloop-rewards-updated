@@ -9,6 +9,9 @@ export interface IUser extends Document {
   accountStatus: 'active' | 'suspended' | 'locked';
   referralCode?: string;
   referredByUserId?: string;
+  tokenVersion: number;
+  failedLoginAttempts: number;
+  lockUntil?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -29,7 +32,10 @@ const UserSchema: Schema = new Schema(
       trim: true,
       index: true
     },
-    referredByUserId: { type: String, index: true }
+    referredByUserId: { type: String, index: true },
+    tokenVersion: { type: Number, required: true, default: 0 },
+    failedLoginAttempts: { type: Number, required: true, default: 0 },
+    lockUntil: { type: Date, default: null }
   },
   {
     timestamps: true

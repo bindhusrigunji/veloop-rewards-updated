@@ -11,11 +11,11 @@ interface AuthContextType {
   setIsWheelModalOpen: (open: boolean) => void;
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string, referralCode?: string) => Promise<void>;
+  applySession: (token: string, user: User) => Promise<void>;
   logout: () => void;
   refreshWallet: () => Promise<void>;
   refreshDbStatus: () => Promise<void>;
   claimDailyReward: () => Promise<{ success: boolean; message: string }>;
-  quickLogin: (type: 'user' | 'admin') => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -107,6 +107,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    if (localStorage.getItem('veloop_token')) {
+      api.logout().catch(() => undefined);
+    }
     localStorage.removeItem('veloop_token');
     setToken(null);
     setUser(null);
@@ -121,12 +124,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: res.success, message: res.message };
   };
 
-  const quickLogin = async (type: 'user' | 'admin') => {
-    if (type === 'admin') {
-      await login('admin@veloop.test', 'AdminSecure123!');
-    } else {
-      await login('demo@veloop.test', 'Password123!');
-    }
+  const applySession = async (nextToken: string, nextUser: User) => {
+    localStorage.setItem('veloop_token', nextToken);
+    setToken(nextToken);
+    setUser(nextUser);
+    await refreshWallet();
   };
 
   return (
@@ -141,11 +143,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsWheelModalOpen,
         login,
         register,
+        applySession,
         logout,
         refreshWallet,
         refreshDbStatus: fetchHealthAndDb,
-        claimDailyReward,
-        quickLogin
+        claimDailyReward
       }}
     >
       {children}

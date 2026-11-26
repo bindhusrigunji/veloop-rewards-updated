@@ -111,8 +111,11 @@ async function runKpiAnalyticsSuite() {
         assert(k.allCurrencyCreditsCount === 9, `Expected 9 all-currency credits, got ${k.allCurrencyCreditsCount}`);
         assert(k.allCurrencyDebitsCount === 1, `Expected 1 all-currency debit, got ${k.allCurrencyDebitsCount}`);
         assert(k.allCurrencyTransactionsCount === 10, `Expected 10 all-currency txns, got ${k.allCurrencyTransactionsCount}`);
+        assert(data.withdrawalStats?.totalPayoutValueINR === 250, `Expected KPI-40 INR=250 on baseline, got ${data.withdrawalStats?.totalPayoutValueINR}`);
+        assert(data.withdrawalStats?.totalPayoutValueUSD === 0, `Expected KPI-40 USD=0 on baseline, got ${data.withdrawalStats?.totalPayoutValueUSD}`);
+        assert(data.withdrawalStats?.totalPayoutValueEUR === 0, `Expected KPI-40 EUR=0 on baseline, got ${data.withdrawalStats?.totalPayoutValueEUR}`);
 
-        return 'KPI-18=1, KPI-19=100%, KPI-25=250, KPI-28=0%, KPI-30=100%, KPI-31=0 diff, KPI-33=5166.67, counts(6 VEs / 10 all)';
+        return 'KPI-18=1, KPI-19=100%, KPI-25=250, KPI-28=0%, KPI-30=100%, KPI-31=0 diff, KPI-33=5166.67, KPI-40(250 INR), counts(6 VEs / 10 all)';
       }
     );
 
@@ -448,6 +451,81 @@ async function runKpiAnalyticsSuite() {
         assert(!Object.values(emptyData.kpis).some((v) => typeof v === 'number' && !Number.isFinite(v)), 'No NaN/Infinity permitted in kpis');
 
         return 'All denominators=0 handled cleanly without NaN/Infinity across HTTP & completely empty DB';
+      }
+    );
+
+    // KPI-TEST-07: KPI-40 per-currency approved payout aggregation (INR, USD, EUR) excluding PENDING/REJECTED
+    await runCase(
+      'KPI-TEST-07',
+      'Aggregate KPI-40 per-currency payout totals (INR/USD/EUR) from APPROVED withdrawals only without mixing currencies',
+      async () => {
+        await Withdrawal.deleteMany({});
+        await Withdrawal.insertMany([
+          {
+            withdrawalId: 'WTH-KPI40-USD-APP',
+            userId: 'USR-KPI40',
+            method: 'PayPal',
+            optionId: 'OPT-PP-025',
+            currency: 'ves',
+            payoutCurrency: 'USD',
+            currencyAmount: 23000,
+            payoutAmount: 25,
+            payoutDetails: { paypalEmail: 'usd@veloop.test' },
+            status: 'APPROVED',
+            transactionId: 'TXN-KPI40-1',
+            providerMode: 'SANDBOX_SIMULATED'
+          },
+          {
+            withdrawalId: 'WTH-KPI40-EUR-APP',
+            userId: 'USR-KPI40',
+            method: 'PayPal',
+            optionId: 'OPT-PP-EUR15',
+            currency: 'ves',
+            payoutCurrency: 'EUR',
+            currencyAmount: 15000,
+            payoutAmount: 15,
+            payoutDetails: { paypalEmail: 'eur@veloop.test' },
+            status: 'APPROVED',
+            transactionId: 'TXN-KPI40-2',
+            providerMode: 'SANDBOX_SIMULATED'
+          },
+          {
+            withdrawalId: 'WTH-KPI40-INR-PEN',
+            userId: 'USR-KPI40',
+            method: 'UPI',
+            optionId: 'OPT-UPI-500',
+            currency: 'ves',
+            payoutCurrency: 'INR',
+            currencyAmount: 5500,
+            payoutAmount: 500,
+            payoutDetails: { upiId: 'pending@upi' },
+            status: 'PENDING',
+            transactionId: 'TXN-KPI40-3',
+            providerMode: 'SANDBOX_SIMULATED'
+          },
+          {
+            withdrawalId: 'WTH-KPI40-USD-REJ',
+            userId: 'USR-KPI40',
+            method: 'PayPal',
+            optionId: 'OPT-PP-010',
+            currency: 'ves',
+            payoutCurrency: 'USD',
+            currencyAmount: 9500,
+            payoutAmount: 10,
+            payoutDetails: { paypalEmail: 'rej@veloop.test' },
+            status: 'REJECTED',
+            transactionId: 'TXN-KPI40-4',
+            providerMode: 'SANDBOX_SIMULATED'
+          }
+        ]);
+
+        const kpi40Data = await AnalyticsService.getAdminAnalytics({});
+        const ws = kpi40Data.withdrawalStats;
+        assert(ws.totalPayoutValueUSD === 25, `Expected KPI-40 USD=25 (APPROVED only), got ${ws.totalPayoutValueUSD}`);
+        assert(ws.totalPayoutValueEUR === 15, `Expected KPI-40 EUR=15 (APPROVED only), got ${ws.totalPayoutValueEUR}`);
+        assert(ws.totalPayoutValueINR === 0, `Expected KPI-40 INR=0 (PENDING excluded), got ${ws.totalPayoutValueINR}`);
+
+        return 'KPI-40 summed APPROVED USD=25, EUR=15 and excluded PENDING INR (500) & REJECTED USD (10)';
       }
     );
   } finally {

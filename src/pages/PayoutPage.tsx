@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { api, PayoutOption, WithdrawalRecord, formatPayoutDetails } from '../services/api';
+import { api, PayoutOption, WithdrawalRecord, formatPayoutDetails, getPayoutCurrencySymbol } from '../services/api';
 import { 
   ArrowUpRight, 
   Coins, 
@@ -218,7 +218,7 @@ export const PayoutPage: React.FC<PayoutPageProps> = ({ onNavigate }) => {
                   <div className="flex items-baseline justify-between">
                     <span className="text-xs text-slate-600 font-medium">Simulated Value:</span>
                     <span className="text-xl font-black text-[#800020]">
-                      {opt.currency === 'INR' ? '₹' : '$'}{opt.payoutValue.toLocaleString()} {opt.currency}
+                      {getPayoutCurrencySymbol(opt.type, opt.currency, opt.optionId)}{opt.payoutValue.toLocaleString()} {opt.currency}
                     </span>
                   </div>
                   <div className="flex items-center justify-between mt-2 pt-2 border-t border-amber-200/50 text-xs">
@@ -303,7 +303,7 @@ export const PayoutPage: React.FC<PayoutPageProps> = ({ onNavigate }) => {
                     <div className="flex justify-between">
                       <span className="text-slate-500">Payout Amount:</span>
                       <span className="font-bold text-emerald-700">
-                        {selectedOption.currency === 'INR' ? '₹' : '$'}{successWithdrawal.payoutAmount}
+                        {getPayoutCurrencySymbol(selectedOption.type, successWithdrawal.payoutCurrency || selectedOption.currency, selectedOption.optionId)}{successWithdrawal.payoutAmount}
                       </span>
                     </div>
                     <div className="flex justify-between gap-4">
@@ -349,7 +349,7 @@ export const PayoutPage: React.FC<PayoutPageProps> = ({ onNavigate }) => {
                     </div>
                     <div className="text-right">
                       <div className="text-lg font-black text-[#800020]">
-                        {selectedOption.currency === 'INR' ? '₹' : '$'}{selectedOption.payoutValue}
+                        {getPayoutCurrencySymbol(selectedOption.type, selectedOption.currency, selectedOption.optionId)}{selectedOption.payoutValue}
                       </div>
                       <div className="text-xs font-semibold text-amber-700">
                         Cost: {selectedOption.requiredAmount.toLocaleString()} VEs

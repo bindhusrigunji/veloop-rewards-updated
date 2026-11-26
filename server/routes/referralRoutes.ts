@@ -5,14 +5,23 @@ import { ReferralService } from '../services/referralService.js';
 
 const router = Router();
 
-router.get('/validate/:code', async (req, res: Response): Promise<void> => {
-  try {
-    const result = await ReferralService.validateReferralCode(req.params.code);
-    res.json({ success: true, ...result });
-  } catch (err: any) {
-    res.status(400).json({ success: false, valid: false, message: err.message });
+router.get(
+  '/validate/:code',
+  rateLimiter({
+    windowMs: 60000,
+    maxRequests: 30,
+    namespace: 'referral-validate',
+    message: 'Too many referral validation checks, please slow down'
+  }),
+  async (req, res: Response): Promise<void> => {
+    try {
+      const result = await ReferralService.validateReferralCode(req.params.code);
+      res.json({ success: true, ...result });
+    } catch (err: any) {
+      res.status(400).json({ success: false, valid: false, message: err.message });
+    }
   }
-});
+);
 
 router.get('/me', authenticateToken, async (req: AuthRequest, res: Response): Promise<void> => {
   try {

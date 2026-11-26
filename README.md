@@ -15,22 +15,24 @@ A full-stack MERN (MongoDB, Express.js, React 19, Node.js + TypeScript) fintech 
   - **Pages**: Login (`/login`), Register with optional Referral Code (`/register`), Wallet Dashboard with Referral Attribution card (`/wallet`), Payout Redemption (`/payout`), Transaction Ledger History (`/transactions`), Withdrawal History (`/withdrawals`), Admin Console with Interactive Analytics, Referral Funnel & KPIs (`/admin`), and API Reference (`/api-docs`).
 - **Backend (`/server` & `/server.ts`)**: Node.js + Express.js REST API mounted alongside Vite middleware in development (`port 3000`).
   - **Database Layer (`/server/db.ts`)**: Connects **Mongoose (`^9.12.1`)** to an external **MongoDB** cluster when `MONGODB_URL` or `MONGODB_URI` is configured and reachable, or falls back automatically to an embedded **`MongoMemoryServer` (`^11.3.0`)** instance (`dbName: 'veloop_rewards'`). Includes URL-safe credential masking (`maskMongoUri`), categorized diagnostics (`errorCategory`), and live database ping health checks (`pingDB()`, surfaced via `GET /api/health`).
-  - **Models (`/server/models`)**: `User` (with unique `referralCode` and optional `referredByUserId`), `Wallet`, `WalletTransaction`, `Withdrawal` (with `payoutCurrency`, `providerMode`, `providerReferenceId`, and partial unique `{ userId, idempotencyKey }` index), `PayoutOption`, `AuditLog`, and `Referral`.
-  - **Services (`/server/services`)**:
-    - `WalletService`: atomic `$inc` mutations, `$gte` debit guards, strict currency allowlist, finite positive amount checks, double-entry `balanceBefore`/`balanceAfter` ledger snapshots.
-    - `PayoutService` + `SandboxPaymentProvider` (`/server/services/paymentProvider.ts`): idempotent withdrawal reservation, beneficiary format validation, atomic conditional state transitions (`WS-01`–`WS-06`), simulated sandbox settlement references (`SBX-*`), and automated full-refund reversals.
+  - **Models (`/server/models`)**: `User` (with unique `referralCode`, `referredByUserId`, `tokenVersion`, `failedLoginAttempts`, and `lockUntil`), `Wallet` (with `lastDailyClaimAt` cooldown lock), `WalletTransaction` (with `journalGroupId` and `referenceType`), `JournalEntry` (`journalentries`, balanced `DEBIT`/`CREDIT` legs per currency and `journalGroupId`), `Withdrawal` (with `payoutCurrency` across `INR`/`USD`/`EUR`, `providerMode`, `providerReferenceId`, and partial unique `{ userId, idempotencyKey }` index), `PayoutOption`, `AuditLog`, `Referral`, and `IdempotencyLock` (`idempotencylocks`).
+  - **Services (`/server/services` & `/server/utils/dbTransaction.ts`)**:
+    - `WalletService` + `JournalService`: atomic upsert `getWallet`, `$inc` + `$gte` debit guards, atomic `lastDailyClaimAt` claim lock, strict currency allowlist, finite positive amount checks, `balanceBefore`/`balanceAfter` ledger snapshots, and balanced double-entry `JournalEntry` pairs per `(journalGroupId, currency)` backed by `runInTransaction` Mongoose `ClientSession` support (with automatic compensating rollbacks when running on standalone MongoDB nodes).
+    - `PayoutService` + `SandboxPaymentProvider` (`/server/services/paymentProvider.ts`): replica-set transactional or standalone `IdempotencyLock`-guarded withdrawal reservation, beneficiary format validation, atomic conditional state transitions (`WS-01`–`WS-07`, rolling back status and refunds if audit logging fails), simulated sandbox settlement references (`SBX-*`), and automated full-refund reversals.
     - `ReferralService`: unique referral code generation, invite tracking, pre-validated signup attribution, strict self-referral & duplicate-attribution blocking, and zero auto-credited VEs payouts until VELOOP approves reward rules (`rewardRuleStatus: 'PENDING_BUSINESS_RULE'`).
-    - `AnalyticsService`: UTC-normalized date filtering, `COMPLETED`-status gating, `ves` vs all-currency count separation, 28 validated schema-backed KPIs (including `KPI-18, 19, 25, 28, 30, 31, 33, 34, 45`), and conflict hygiene scanning.
-  - **Middleware (`/server/middleware`)**: JWT bearer verification (`authenticateToken`, enforcing `JWT_SECRET` in `NODE_ENV=production` with ephemeral `randomBytes(32)` fallback in dev/test), RBAC (`requireAdmin`), origin-checked CORS (`CORS_ORIGIN` / `APP_URL`), proxy-aware IP rate limiting (`rateLimiter`), HTTP security headers (`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, disabled `X-Powered-By`), strict string/object input validation blocking `$`-prefixed operators, and bounded request payloads (`100kb`).
-- **Automated Testing (`/test`) — Latest Verified: `43 PASS · 0 FAIL · 1 NOT_TESTABLE`**:
-  - `npm test` (`tsx test/runTests.ts`): 23-case core suite (`TC-01`–`TC-23` -> `22 PASS`, `1 NOT_TESTABLE` (`TC-23` inside container))
-  - `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`): 6-case withdrawal concurrency & state-transition suite (`WS-01`–`WS-06` -> `6 PASS`)
-  - `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`): 6-case KPI accuracy & UTC boundary suite (`KPI-TEST-01`–`KPI-TEST-06` -> `6 PASS`)
-  - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): 9-case referral, payout sandbox provider, DB env precedence/health, security hardening & `NODE_ENV=production` seeding guard suite (`PH-01`–`PH-09` -> `9 PASS`)
+    - `AnalyticsService`: UTC-normalized date filtering, `COMPLETED`-status gating, `ves` vs all-currency count separation, per-currency `KPI-40` approved payout totals (`INR`/`USD`/`EUR`), 28 validated schema-backed KPIs (including `KPI-18, 19, 25, 28, 30, 31, 33, 34, 45`), and conflict hygiene scanning.
+  - **Middleware & Utilities (`/server/middleware`, `/src/utils/csvExport.ts`)**: JWT bearer verification (`authenticateToken`, verifying `tokenVersion` revocation and enforcing `JWT_SECRET` in `NODE_ENV=production` with ephemeral `randomBytes(32)` fallback in dev/test), RBAC (`requireAdmin` + `PATCH /api/admin/users/:id/status`), origin-checked CORS (`CORS_ORIGIN` / `APP_URL`), proxy-aware IP rate limiting (`rateLimiter` across auth, daily claim, fortune wheel, referral validation, withdrawals, and admin routes), failed-login temporary lockout (`5` attempts), password strength enforcement (`8–128` chars + mixed case + digit), HTTP security headers, strict string/object input validation blocking `$`-prefixed operators, bounded request payloads (`100kb`), and CSV spreadsheet formula-injection sanitization (`/src/utils/csvExport.ts`).
+- **Automated Testing (`/test`) — `61 PASS · 0 FAIL · 1 NOT_TESTABLE`**:
+  - `npm test` (`tsx test/runTests.ts`): 23-case core suite (`22 PASS`, `TC-23` `NOT_TESTABLE` inside container)
+  - `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`): 7-case withdrawal concurrency & rollback suite (`7 PASS`: `WS-01`–`WS-07`)
+  - `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`): 7-case KPI accuracy & UTC boundary suite (`7 PASS`: `KPI-TEST-01`–`KPI-TEST-07`)
+  - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): 9-case referral, payout sandbox, DB env precedence/health, security & `NODE_ENV=production` seeding guard suite (`9 PASS`: `PH-01`–`PH-09`)
+  - `npm run test:p0` (`tsx test/p0ReliabilitySecurityTests.ts`): 12-case Phase P0 double-entry journal, signup ledger, concurrency, rollback reliability, auth revocation/lockout, CSV sanitization, admin payout/audit pagination & legacy migration suite (`12 PASS`: `P0-01`–`P0-12`)
+  - `npm run test:replset` (`tsx test/replicaSetTransactionTests.ts`): 4-case isolated `MongoMemoryReplSet` `ClientSession` commit/abort suite (`4 PASS`: `RS-01`–`RS-04`)
 
 ### Database & Embedded Storage Behavior (MongoDB, Mongoose & `MongoMemoryServer`)
 
-- **MongoDB & Mongoose:** Stores seven collections (`users`, `wallets`, `wallettransactions`, `withdrawals`, `payoutoptions`, `auditlogs`, `referrals`). Mongoose enforces TypeScript-backed schemas, field validation, unique/partial indexes, and atomic single-document `$gte` + `$inc` balance checks in `WalletService`.
+- **MongoDB & Mongoose:** Stores nine collections (`users`, `wallets`, `wallettransactions`, `journalentries`, `withdrawals`, `payoutoptions`, `auditlogs`, `referrals`, `idempotencylocks`). Mongoose enforces TypeScript-backed schemas, field validation, unique/partial indexes, `runInTransaction` Mongoose `ClientSession` transactions where replica sets/Atlas are active, and atomic single-document `$gte` + `$inc` balance checks in `WalletService`.
 - **External vs. Embedded Connection (`connectDB()` in `/server/db.ts`):**
   - Prioritizes canonical `process.env.MONGODB_URI` first, falling back to `process.env.MONGODB_URL` only when `MONGODB_URI` is unset/empty, and flags duplicate configuration (`duplicateEnvVarsDetected`).
   - Passes the trimmed connection string unchanged to Mongoose (preserving special/percent-encoded characters) while inspecting host, database path, and `authSource` without logging credentials or full URIs.
@@ -44,7 +46,7 @@ See [`Database_design.md`](./Database_design.md) and [`Wallet_Withdrawal_Securit
 ## 2. Core Features
 
 1. **5 Isolated Reward Currencies**: `ves` (Spendable VEs), `sves` (Staked VEs), `gems`, `tokens`, and `spins`.
-2. **Double-Entry Wallet Ledger**: Every credit/debit generates a `WalletTransaction` recording `balanceBefore`, `balanceAfter`, `source`, `referenceId`, `status`, and `description`.
+2. **Double-Entry Wallet & Journal Ledger**: Every credit/debit generates a `WalletTransaction` (`balanceBefore`, `balanceAfter`, `journalGroupId`, `referenceType`) paired with balanced `JournalEntry` DEBIT/CREDIT legs per currency across user and platform accounts (`PLATFORM:REWARD_ISSUANCE`, `PLATFORM:ESCROW_LIABILITY`, `PLATFORM:ADMIN_TREASURY`, `PLATFORM:GAME_POOL`).
 3. **Concurrency-Safe Sandbox Payouts & Refunds**:
    - Withdrawals atomically check `{ userId, ves: { $gte: amount } }` and deduct VEs on submission.
    - Partial unique `{ userId, idempotencyKey }` index + rollback compensation prevents parallel duplicate debits.
@@ -54,23 +56,24 @@ See [`Database_design.md`](./Database_design.md) and [`Wallet_Withdrawal_Securit
    - Every user has a unique `referralCode` (`VEL-...`); signups can optionally link `referredByUserId`.
    - Blocks self-referrals, duplicate attribution, and invalid codes while keeping automatic VEs payouts at `0` (`PENDING_BUSINESS_RULE`) until VELOOP approves reward rules.
 5. **Interactive Admin Analytics & KPI Dashboard**:
-   - UTC date range presets (`All Time`, `7D`, `30D`, `90D`, custom dates), currency filter, source filter, live search, referral conversion funnel table, user conflict scanner, and CSV exports.
+   - UTC date range presets (`All Time`, `7D`, `30D`, `90D`, custom dates), currency filter, source filter, live search, referral conversion funnel table, user status moderation (`active`, `suspended`, `locked`), user conflict scanner, and CSV exports.
 
 ---
 
 ## 3. Setup Instructions
 
 ### Prerequisites
-- Node.js v20+ and npm
+- Node.js v20+ and npm (`tsx` is included in production `dependencies` so `npm start` works even when `devDependencies` are omitted)
 
 ### Installation & Local Development
 1. Install dependencies:
    ```bash
    npm install
    ```
-2. Configure environment variables (do **not** commit `.env` files):
-   - `MONGODB_URI` or `MONGODB_URL` (optional for embedded demo sandbox; required for external persistent MongoDB)
+2. Configure environment variables using [`.env.example`](./.env.example) as reference (do **not** commit `.env` files):
+   - `MONGODB_URI` (or `MONGODB_URL`; leave unset for local non-production `MongoMemoryServer` sandbox)
    - `JWT_SECRET` (required `>= 32` characters when `NODE_ENV=production`)
+   - `APP_URL`, `CORS_ORIGIN`, `PORT`, `ALLOW_DEMO_LOGIN=false`, `VITE_ENABLE_DEMO_LOGIN=false`
 3. Start development server (port 3000):
    ```bash
    npm run dev
@@ -81,27 +84,42 @@ See [`Database_design.md`](./Database_design.md) and [`Wallet_Withdrawal_Securit
    npm run test:security
    npm run test:kpi
    npm run test:hardening
+   npm run test:p0
+   npm run test:replset
    ```
-5. Type-check & production build:
+5. Legacy Atlas Schema & Journal Migration Runbook (`/server/scripts/migrateLegacyAtlas.ts`):
+   ```bash
+   # Read-only preflight dry-run (checks duplicates, missing fields, un-journaled txs)
+   npm run migrate:atlas
+
+   # Explicit non-destructive apply (requires both --apply and --confirm-atlas-migration)
+   npm run migrate:atlas -- --apply --confirm-atlas-migration
+   ```
+6. Type-check & production build:
    ```bash
    npm run lint
    npm run build
    ```
 
 ### Seeded Sandbox Accounts (Evaluation-Only Demo)
-- **Demo User (`demo@veloop.test`)** (`role: 'user'`, Referral Code: `VEL-DEMO01`) and **Demo Admin (`admin@veloop.test`)** (`role: 'admin'`) are pre-seeded in non-production sandboxes and preserved on the evaluation Atlas dataset.
-- For security, credentials are **not** published in documentation; use the **1-Click Demo Login (Evaluation-Only Sandbox)** helpers on `/login` (`Demo User` / `Demo Admin`) or register a new test account via `/register`. Disable evaluation quick-login buttons before commercial production deployment.
+- **Demo User (`demo@veloop.test`)** (`role: 'user'`, Referral Code: `VEL-DEMO01`) and **Demo Admin (`admin@veloop.test`)** (`role: 'admin'`) are pre-seeded only in non-production sandboxes and preserved on the evaluation Atlas dataset.
+- Production client builds (`npm run build`) use `/vite.config.ts` to force production dead-code elimination regardless of shell `NODE_ENV`, excluding 1-click quick-login buttons and containing **zero embedded demo credentials**. In local development only (`vite` dev middleware / `NODE_ENV !== 'production'`), the UI uses `POST /api/auth/demo-login` (disabled in `NODE_ENV=production`).
 
 ### Production Persistence & Render Deployment (MongoDB Atlas)
-The hosted Render deployment is verified connected to **MongoDB Atlas** (`healthy`, `connected: true`, `persistent: true`) with existing Atlas `SIMULATED_DEMO_DATA` records preserved and the `NODE_ENV=production` demo-seeding guard active. To replicate or maintain deployment:
-1. Provision a MongoDB Atlas cluster and database user with read/write privileges on `veloop`.
+The hosted Render deployment connects to **MongoDB Atlas** with existing Atlas `SIMULATED_DEMO_DATA` records preserved and the `NODE_ENV=production` demo-seeding guard active. To deploy or maintain:
+1. Provision a MongoDB Atlas cluster and database user with read/write privileges on `veloop_rewards`.
 2. In **MongoDB Atlas -> Network Access**, allowlist Render's outbound static IPs (or establish Private Link / VPC peering).
-3. In **Render -> Service -> Environment**, configure:
+3. In **Render -> Service -> Build & Start**:
+   - Build Command: `npm install && npm run build` (`vite build` outputs `dist/`, while `tsx` stays in `dependencies` for production runtime)
+   - Start Command: `npm start` (`tsx server.ts`)
+   - Health Check Path: `/api/health`
+4. In **Render -> Service -> Environment**, configure:
    - `NODE_ENV=production`
-   - `MONGODB_URI=mongodb+srv://<db_user>:<db_password>@<cluster-host>/<db_name>?retryWrites=true&w=majority` (avoid leaving a duplicate stale `MONGODB_URL`)
+   - `MONGODB_URI=mongodb+srv://<db_user>:<db_password>@<cluster-host>/<db_name>?retryWrites=true&w=majority` (avoid leaving a duplicate stale `MONGODB_URL`; percent-encode special password characters)
    - `JWT_SECRET=<cryptographically-random-string-at-least-32-chars>`
    - `APP_URL=https://veloop-rewards-fpii.onrender.com` (plus `CORS_ORIGIN` if an external frontend domain is used)
-4. Verify `GET /api/health` returns `database.mode: "atlas"`, `database.connected: true`, `database.persistent: true`, and `database.pingOk: true`. Note that real payment integrations and actual VELOOP production data feeds remain **NOT IMPLEMENTED / NOT CONNECTED**.
+   - `ALLOW_DEMO_LOGIN=false`
+5. Verify `GET /api/health` returns `database.mode: "atlas"`, `database.connected: true`, `database.persistent: true`, and `database.pingOk: true`. Real payment integrations and actual VELOOP production data feeds remain **NOT IMPLEMENTED / NOT CONNECTED**.
 
 ---
 
@@ -109,14 +127,14 @@ The hosted Render deployment is verified connected to **MongoDB Atlas** (`health
 
 | Deliverable | Description |
 | :--- | :--- |
-| `README.md` | Project overview, setup instructions, architecture, and deliverables index |
-| `FINAL_PROJECT_AUDIT.md` | Comprehensive audit of features, test suites (`43 PASS`), DB/Render status, risks, KPIs & readiness |
-| `Wallet_Withdrawal_Security.md` | Security audit of wallet integrity, withdrawal state transitions, and hardening controls |
-| `TEST_EVIDENCE_REPORT.md` | Genuine automated test execution evidence (`43 PASS, 0 FAIL, 1 NOT_TESTABLE`) and build/lint results |
+| `README.md` | Project overview, setup instructions, architecture, migration runbook, and deliverables index |
+| `FINAL_PROJECT_AUDIT.md` | Comprehensive audit of features, test suites (`61 PASS`), DB/Render status, risks, KPIs & readiness |
+| `Wallet_Withdrawal_Security.md` | Security audit of wallet/journal integrity, withdrawal state transitions, and hardening controls |
+| `TEST_EVIDENCE_REPORT.md` | Genuine automated test execution evidence (`61 PASS, 0 FAIL, 1 NOT_TESTABLE`) and build/lint results |
 | `Test_Execution_Report.md` | Historical `2026-11-19` `npm test` snapshot preserved with superseding status notice |
 | `Test_cases.md` | 23-case core test specification (`TC-01`–`TC-23`) |
-| `Database_design.md` | MongoDB schemas (`7` collections), indexes, seeding guard, and Conflicting User Records strategy |
-| `ER_Relationship_Validation.md` | Entity-Relationship audit (`7` collections), PK/FK checks, and remaining roadmap items |
+| `Database_design.md` | MongoDB schemas (`9` collections), indexes, seeding guard, migration script, and conflict strategy |
+| `ER_Relationship_Validation.md` | Entity-Relationship audit (`9` collections), PK/FK checks, and remaining roadmap items |
 | `KPI_Validation_Report.md` | Validation audit of all 46 KPIs (`28 Validated`, `12 Needs Business Confirmation`, `6 Not Testable`) |
-| `Analytics_Specification.md` | Wallet, Rewards, Withdrawal, and Referral analytics separating `SIMULATED_DEMO_DATA` vs missing production data |
+| `Analytics_Specification.md` | Wallet, Rewards, Withdrawal (`KPI-40`), and Referral analytics separating `SIMULATED_DEMO_DATA` vs missing production data |
 | `Production_Integration_Roadmap.md` | Phased roadmap from current `SIMULATED_DEMO_DATA` sandbox to live VELOOP production integration |

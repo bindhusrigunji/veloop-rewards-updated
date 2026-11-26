@@ -446,10 +446,10 @@ async function runPlatformHardeningSuite() {
       async () => {
         // 1) Both MONGODB_URI and MONGODB_URL set -> MONGODB_URI must win & flag duplicate
         const specialUri =
-          'mongodb+srv://bindhusrigunji947_db_user:P%40ss%23w0rd%21@cluster0.zvfcale.mongodb.net/veloop_rewards?retryWrites=true&w=majority';
+          'mongodb+srv://example_db_user:P%40ss%23w0rd%21@cluster0.example.mongodb.net/veloop_rewards?retryWrites=true&w=majority';
         const bothResolved = resolveMongoEnvConfig({
           MONGODB_URI: `  "${specialUri}"  `,
-          MONGODB_URL: 'mongodb+srv://stale_user:old_pass@cluster0.zvfcale.mongodb.net/veloop_rewards'
+          MONGODB_URL: 'mongodb+srv://stale_user:old_pass@cluster0.example.mongodb.net/veloop_rewards'
         } as NodeJS.ProcessEnv);
         assert(bothResolved.envSource === 'MONGODB_URI', `Expected MONGODB_URI precedence, got ${bothResolved.envSource}`);
         assert(bothResolved.duplicateEnvVarsDetected === true, 'Must flag duplicate Mongo env variables');
@@ -463,19 +463,19 @@ async function runPlatformHardeningSuite() {
         // 2) Legacy fallback to MONGODB_URL only when MONGODB_URI is empty/whitespace
         const fallbackResolved = resolveMongoEnvConfig({
           MONGODB_URI: '   ',
-          MONGODB_URL: 'mongodb+srv://only_url:Pass%401@cluster0.zvfcale.mongodb.net/veloop_rewards'
+          MONGODB_URL: 'mongodb+srv://only_url:Pass%401@cluster0.example.mongodb.net/veloop_rewards'
         } as NodeJS.ProcessEnv);
         assert(fallbackResolved.envSource === 'MONGODB_URL', `Expected MONGODB_URL fallback, got ${fallbackResolved.envSource}`);
         assert(fallbackResolved.duplicateEnvVarsDetected === false, 'No duplicate when MONGODB_URI is blank');
 
         // 3) URI inspection & password masking with unencoded @ in password
         const diag = inspectMongoUri(specialUri);
-        assert(diag.schemeValid === true && diag.uriHost === 'cluster0.zvfcale.mongodb.net', 'Host extracted cleanly');
+        assert(diag.schemeValid === true && diag.uriHost === 'cluster0.example.mongodb.net', 'Host extracted cleanly');
         assert(diag.uriDatabase === 'veloop_rewards', `Expected db veloop_rewards, got ${diag.uriDatabase}`);
         assert(diag.authSource === 'admin (SRV default)', `Expected SRV default authSource, got ${diag.authSource}`);
         assert(!diag.hasUnencodedAtInCredentials, 'Encoded %40 must not trigger unencoded-@ warning');
 
-        const unencodedAtUri = 'mongodb+srv://user:sec@ret@cluster0.zvfcale.mongodb.net/veloop_rewards';
+        const unencodedAtUri = 'mongodb+srv://user:sec@ret@cluster0.example.mongodb.net/veloop_rewards';
         const unencodedDiag = inspectMongoUri(unencodedAtUri);
         assert(unencodedDiag.hasUnencodedAtInCredentials === true, 'Must detect unencoded @ inside password');
         const maskedUnencoded = maskMongoUri(unencodedAtUri);
@@ -490,8 +490,8 @@ async function runPlatformHardeningSuite() {
         const prevUrl = process.env.MONGODB_URL;
         try {
           process.env.NODE_ENV = 'production';
-          process.env.MONGODB_URI = 'mongodb://bindhusrigunji947_db_user:Bad%40Pass@127.0.0.1:1/veloop_rewards?authSource=admin';
-          process.env.MONGODB_URL = 'mongodb+srv://stale:stale@cluster0.zvfcale.mongodb.net/veloop_rewards';
+          process.env.MONGODB_URI = 'mongodb://example_db_user:Bad%40Pass@127.0.0.1:1/veloop_rewards?authSource=admin';
+          process.env.MONGODB_URL = 'mongodb+srv://stale:stale@cluster0.example.mongodb.net/veloop_rewards';
 
           const prodResult = await connectDB();
           assert(prodResult === '', 'Production Atlas failure must not return embedded MongoMemoryServer URI');

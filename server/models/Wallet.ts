@@ -9,6 +9,7 @@ export interface IWallet extends Document {
   gems: number;
   tokens: number;
   spins: number;
+  lastDailyClaimAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -20,7 +21,8 @@ const WalletSchema: Schema = new Schema(
     sves: { type: Number, required: true, default: 0, min: 0 },
     gems: { type: Number, required: true, default: 0, min: 0 },
     tokens: { type: Number, required: true, default: 0, min: 0 },
-    spins: { type: Number, required: true, default: 0, min: 0 }
+    spins: { type: Number, required: true, default: 0, min: 0 },
+    lastDailyClaimAt: { type: Date, default: null }
   },
   {
     timestamps: true

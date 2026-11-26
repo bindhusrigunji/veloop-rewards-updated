@@ -1,9 +1,9 @@
 # VELOOP Rewards — Final Read-Only Project Audit Report
 
-**Audit Type:** Final Technical, Functional, Security, KPI & Production-Readiness Audit *(Synchronized with Post-Deployment Seed-Guard Fix)*  
+**Audit Type:** Final Technical, Functional, Security, KPI & Production-Readiness Audit *(Synchronized with Phase P0 & Finalization Hardening)*  
 **Project Scope:** Existing **VELoop Rewards** Full-Stack Application (`React 19 + TypeScript + Vite` frontend, `Node.js + Express + Mongoose` backend)  
-**Audit Method:** Direct inspection of source files, models, services, routes, test suites, configuration, documentation, and latest verified execution/deployment evidence in the workspace.  
-**Executive Bottom Line:** The application is **functionally complete and strong as an internship/capstone prototype (`43 PASS · 0 FAIL · 1 NOT_TESTABLE`)** with **live Render deployment + persistent MongoDB Atlas verified healthy (`connected=true`, `persistent=true`, existing `SIMULATED_DEMO_DATA` preserved, and `NODE_ENV=production` demo-seeding guard deployed)**. However, **all stored wallet/payout/analytics records remain `SIMULATED_DEMO_DATA`, and real payment integrations plus actual VELOOP production data feeds remain NOT IMPLEMENTED / NOT CONNECTED (`productionDataConnected: false`)**.
+**Audit Method:** Direct inspection of source files, models, services, routes, test suites, configuration, documentation, and verified execution/deployment evidence in the workspace.  
+**Executive Bottom Line:** The application is **functionally complete and strong as an internship/capstone prototype (`61 PASS · 0 FAIL · 1 NOT_TESTABLE`)** with **live Render deployment + persistent MongoDB Atlas verified healthy (`connected=true`, `persistent=true`, existing `SIMULATED_DEMO_DATA` preserved, and `NODE_ENV=production` demo-seeding guard deployed)**. However, **all stored wallet/payout/analytics records remain `SIMULATED_DEMO_DATA`, and real payment integrations plus actual VELOOP production data feeds remain NOT IMPLEMENTED / NOT CONNECTED (`productionDataConnected: false`)**.
 
 ---
 
@@ -12,65 +12,64 @@
 Direct inspection of `/server/` and `/src/` confirms the following end-to-end capabilities are implemented and wired:
 
 ### 1.1 User Wallet & Multi-Currency Isolation
-- **Models & Services:** `/server/models/Wallet.ts`, `/server/services/walletService.ts`, `/server/routes/walletRoutes.ts`
+- **Models & Services:** `/server/models/Wallet.ts`, `/server/services/walletService.ts`, `/server/utils/dbTransaction.ts`, `/server/routes/walletRoutes.ts`
 - **Capabilities:**
-  - Strict 1:1 user-to-wallet binding (`Wallet.userId` unique index) storing five isolated balances (`ves`, `sves`, `gems`, `tokens`, `spins`), each enforced with `min: 0`.
-  - Atomic single-document balance checks and deductions via `Wallet.findOneAndUpdate({ userId, [currency]: { $gte: amount } }, { $inc: { [currency]: -amount } }, { returnDocument: 'after' })`.
+  - Strict 1:1 user-to-wallet binding (`Wallet.userId` unique index) storing five isolated balances (`ves`, `sves`, `gems`, `tokens`, `spins`), each enforced with `min: 0`, and atomic `getWallet` upsert recovery (`$setOnInsert`).
+  - Atomic single-document balance checks and deductions via `Wallet.findOneAndUpdate({ userId, [currency]: { $gte: amount } }, { $inc: { [currency]: -amount } }, { returnDocument: 'after', session })`.
   - Validations blocking `NaN`, `Infinity`, non-positive numbers (`<= 0`), and unknown currency codes.
-  - Endpoints verified in source: `GET /api/wallet`, `GET /api/wallet/summary`, `POST /api/wallet/claim-daily` (`+250 ves` and `+1 spins` with 24h cooldown check), `POST /api/wallet/spin` (`-1 spins` debit + randomized prize credit across 6 tiers), plus UI in `/src/pages/WalletDashboardPage.tsx` and `/src/components/FortuneWheelModal.tsx`.
+  - Endpoints verified in source: `GET /api/wallet`, `GET /api/wallet/summary` (safe `0` earned fallback + `PROCESSING` withdrawal counts), `POST /api/wallet/claim-daily` (`+250 ves` and `+1 spins` with atomic `lastDailyClaimAt` 24h cooldown lock), `POST /api/wallet/spin` (`-1 spins` debit + randomized prize credit + mid-flight credit failure spin refund), plus UI in `/src/pages/WalletDashboardPage.tsx` and `/src/components/FortuneWheelModal.tsx`.
 
-### 1.2 Transaction Ledger & Double-Entry Snapshots
-- **Models & Services:** `/server/models/WalletTransaction.ts`, `/server/services/walletService.ts`
+### 1.2 Transaction Ledger & Double-Entry Accounting Journal
+- **Models & Services:** `/server/models/WalletTransaction.ts`, `/server/models/JournalEntry.ts`, `/server/services/walletService.ts`, `/server/services/journalService.ts`
 - **Capabilities:**
-  - Every `creditWallet()` and `debitWallet()` mutation derives `balanceBefore` and `balanceAfter` directly from MongoDB's post-update wallet snapshot (`returnDocument: 'after'`) and writes an immutable `WalletTransaction` (`TXN-*`) record with `status`, `source`, `referenceId`, and `metadata`.
+  - Every `creditWallet()` and `debitWallet()` mutation derives `balanceBefore` and `balanceAfter` directly from MongoDB's post-update wallet snapshot (`returnDocument: 'after'`), writes an immutable `WalletTransaction` (`TXN-*`, `journalGroupId`, `referenceType`), and posts balanced `DEBIT`/`CREDIT` `JournalEntry` legs per currency via `JournalService`.
+  - `runInTransaction()` wraps multi-document mutations (signup starter credits, withdrawals, approvals/rejections, wallet routes, admin credits/debits) in Mongoose `ClientSession` transactions whenever a replica set/Atlas is active (`RS-01`–`RS-04` **PASS**), with structured compensating rollbacks when running on standalone `MongoMemoryServer`.
   - Indexed pagination and filtering (`currency`, `type`, `source`) via `GET /api/wallet/transactions` and `/src/pages/TransactionHistoryPage.tsx`.
 
 ### 1.3 Payout Catalog & Withdrawal State Machine (Simulated Sandbox)
-- **Models & Services:** `/server/models/PayoutOption.ts`, `/server/models/Withdrawal.ts`, `/server/services/payoutService.ts`, `/server/services/paymentProvider.ts`, `/server/routes/payoutRoutes.ts`, `/server/routes/withdrawalRoutes.ts`
+- **Models & Services:** `/server/models/PayoutOption.ts`, `/server/models/Withdrawal.ts`, `/server/models/IdempotencyLock.ts`, `/server/services/payoutService.ts`, `/server/services/paymentProvider.ts`, `/server/routes/payoutRoutes.ts`, `/server/routes/withdrawalRoutes.ts`
 - **Capabilities:**
-  - Dynamic active payout catalog (`GET /api/payout/methods`, `GET /api/payout/options`, `GET /api/payout/options/:method`) seeded with 11 tiers across UPI (`INR`), PayPal (`USD`), Amazon Gift Cards (`USD`/`INR`), and Google Play (`USD`/`INR`).
-  - Server-authoritative withdrawal creation (`POST /api/withdrawals`): ignores client amounts, reserves `requiredAmount` VEs immediately, snapshots `payoutCurrency` and `providerMode: 'SANDBOX_SIMULATED'`, validates UPI VPA / beneficiary email via `SandboxPaymentProvider.validateBeneficiary()`, and prevents duplicate submissions via partial unique index `{ userId: 1, idempotencyKey: 1 }` plus compensating credit rollback on race `11000` errors (recording `AuditLog` action `WITHDRAWAL_IDEMPOTENCY_REPLAY`).
-  - Atomic admin approval & rejection (`PATCH /api/admin/withdrawals/:id/approve`, `PATCH /api/admin/withdrawals/:id/reject`): conditional updates (`status: { $in: ['PENDING', 'PROCESSING'] }`) block double-approvals, double-rejections/double-refunds, approvals after rejection/cancellation, and refunds after approval; rejection restores 100% VEs via a `REFUND` credit entry with rollback protection.
+  - Dynamic active payout catalog (`GET /api/payout/methods`, `GET /api/payout/options`, `GET /api/payout/options/:method`) seeded with 11 tiers across UPI (`INR`), PayPal (`USD`), Amazon Gift Cards (`USD`/`INR`), and Google Play (`USD`/`INR`), supporting `INR`, `USD`, and `EUR` symbols (`getPayoutCurrencySymbol`).
+  - Server-authoritative withdrawal creation (`POST /api/withdrawals`): ignores client amounts, reserves `requiredAmount` VEs immediately, snapshots `payoutCurrency` (`INR`/`USD`/`EUR`) and `providerMode: 'SANDBOX_SIMULATED'`, validates UPI VPA / beneficiary email via `SandboxPaymentProvider.validateBeneficiary()`, and prevents concurrent duplicate `idempotencyKey` submissions under both replica-set tx abort/replay (`RS-03`) and standalone `IdempotencyLock` (`P0-09`), recording `AuditLog` (`WITHDRAWAL_IDEMPOTENCY_REPLAY`).
+  - Atomic admin approval & rejection (`PATCH /api/admin/withdrawals/:id/approve`, `PATCH /api/admin/withdrawals/:id/reject`): conditional updates (`status: { $in: ['PENDING', 'PROCESSING'] }`) block double-approvals, double-rejections/double-refunds, approvals after rejection/cancellation, and refunds after approval; standalone errors (including `AuditLog.create` failure in `WS-07`) restore exact prior `PENDING`/`PROCESSING` status and reverse refunds/journals cleanly.
   - Approval executes `SandboxPaymentProvider.executePayout()`, attaching simulated `SBX-*` settlement references (`providerMode: 'SANDBOX_SIMULATED'`). Frontend pages (`/src/pages/PayoutPage.tsx`, `/src/pages/WithdrawalHistoryPage.tsx`) clearly disclose sandbox simulation.
 
 ### 1.4 Referral Tracking & Anti-Abuse Controls
 - **Models & Services:** `/server/models/Referral.ts`, `/server/models/User.ts` (`referralCode`, `referredByUserId`), `/server/services/referralService.ts`, `/server/routes/referralRoutes.ts`, `/server/routes/authRoutes.ts`
 - **Capabilities:**
   - Unique `VEL-*` code generation on registration or lazy backfill on login/`/me`/`/referrals/me`.
-  - Public code validation (`GET /api/referrals/validate/:code`), user referral dashboard & invite creation (`GET /api/referrals/me`, `POST /api/referrals/invite`), signup attribution during `POST /api/auth/register`, and admin overview (`GET /api/admin/referrals`).
+  - Public code validation (`GET /api/referrals/validate/:code`, rate-limited), user referral dashboard & invite creation (`GET /api/referrals/me`, `POST /api/referrals/invite`), signup attribution during `POST /api/auth/register`, and admin overview (`GET /api/admin/referrals`).
   - Blocks self-referral (matching email or userId), blocks inviting already-registered emails, prevents duplicate attribution via unique partial indexes (`refereeUserId`, active `refereeEmail`, `{ referrerUserId, refereeEmail }`), and pauses automatic VEs payouts (`rewardAmountVes: 0`, `rewardRuleStatus: 'PENDING_BUSINESS_RULE'`) until business rules are signed off.
 
-### 1.5 Admin Dashboard, Analytics & Audit Trail
-- **Models & Routes:** `/server/models/AuditLog.ts`, `/server/services/analyticsService.ts`, `/server/routes/adminRoutes.ts`, `/src/pages/AdminDashboardPage.tsx`, `/src/components/AdminAnalyticsTab.tsx`
+### 1.5 Admin Dashboard, Analytics, Moderation & Audit Trail
+- **Models, Scripts & UI:** `/server/models/AuditLog.ts`, `/server/services/analyticsService.ts`, `/server/routes/adminRoutes.ts`, `/server/scripts/migrateLegacyAtlas.ts`, `/src/pages/AdminDashboardPage.tsx`, `/src/components/AdminAnalyticsTab.tsx`, `/src/utils/csvExport.ts`
 - **Capabilities:**
-  - Role-gated admin endpoints (`authenticateToken` + `requireAdmin`): user list + wallet balances (`GET /api/admin/users`), withdrawal queue & review (`GET /api/admin/withdrawals`, approve/reject), manual wallet credit/debit (`POST /api/admin/wallet/credit`, `POST /api/admin/wallet/debit`), payout tier management (`POST/PATCH /api/admin/payout-options` with strict field allowlist), immutable `AuditLog` viewer (`GET /api/admin/audit-logs`), duplicate/orphan conflict audit (`GET /api/admin/user-conflicts`), referral overview (`GET /api/admin/referrals`), and live DB status/reconnect (`GET /api/admin/db-status`, `POST /api/admin/db-reconnect`).
-  - Analytics engine (`GET /api/admin/analytics`) with UTC-normalized `parseUtcDateBoundary()` date filters, safe zero-denominator guards, separated VEs vs. all-currency counts, lifetime 5-currency wallet-to-ledger reconciliation (`KPI-31`), CSV exports, empty/loading/error UI states, and explicit `SIMULATED_DEMO_DATA` banners.
+  - Role-gated admin endpoints (`authenticateToken` + `requireAdmin`): user list + status filter & moderation (`GET /api/admin/users`, `PATCH /api/admin/users/:id/status`), withdrawal queue + `PROCESSING` filter/search/pagination (`GET /api/admin/withdrawals`, approve/reject), manual wallet credit/debit (`POST /api/admin/wallet/credit`, `POST /api/admin/wallet/debit`), all-status payout tier management (`GET /api/admin/payout-options`, `POST/PATCH /api/admin/payout-options` + Activate/Deactivate toggle), filtered & paginated immutable `AuditLog` viewer (`GET /api/admin/audit-logs`), duplicate/orphan conflict audit (`GET /api/admin/user-conflicts`), referral overview (`GET /api/admin/referrals`), and live DB status/reconnect (`GET /api/admin/db-status`, `POST /api/admin/db-reconnect`).
+  - Analytics engine (`GET /api/admin/analytics`) with UTC-normalized `parseUtcDateBoundary()` date filters, per-currency `KPI-40` approved payout sums (`INR`/`USD`/`EUR`), safe zero-denominator guards, separated VEs vs. all-currency counts, lifetime 5-currency wallet-to-ledger reconciliation (`KPI-31`), formula-sanitized CSV exports (`/src/utils/csvExport.ts`), and explicit `SIMULATED_DEMO_DATA` banners.
 
 ---
 
-## 2. Existing Automated Test Results & Outdated Documentation Review
+## 2. Verified Automated Test Results & Documentation Sync
 
 ### 2.1 Verified Current Automated Suite Results & Static Checks
 
 | Suite / Command | Target File(s) | Latest Verified Result | Coverage Summary |
 | :--- | :--- | :--- | :--- |
 | **`npm test`** (`tsx test/runTests.ts`) | Core 23-case integration suite | **22 PASS · 0 FAIL · 1 NOT_TESTABLE** | `TC-01`–`TC-22` PASS (including `TC-19` Referral Conversion KPI); `TC-23` (External Atlas DB) **NOT_TESTABLE** inside local/container runner |
-| **`npm run test:security`** (`tsx test/withdrawalSecurityTests.ts`) | Withdrawal state-machine & race suite | **6 PASS · 0 FAIL** | `WS-01`–`WS-06` PASS (terminal-state locks, `CANCELLED` blocks, concurrent approve/reject races, concurrent double-refund prevention) |
-| **`npm run test:kpi`** (`tsx test/kpiAnalyticsTests.ts`) | Analytics & schema-backed KPI accuracy | **6 PASS · 0 FAIL** | `KPI-TEST-01`–`KPI-TEST-06` PASS (KPIs 18, 19, 25, 28, 30, 31, 33, 34, currency/status separation, UTC bounds, empty-collection zero safety) |
-| **`npm run test:hardening`** (`tsx test/platformHardeningTests.ts`) | Hardening, referral, sandbox payout, DB config & seed guard | **9 PASS · 0 FAIL** | `PH-01`–`PH-09` PASS (`Referral` attribution, `SandboxPaymentProvider`, idempotency replay log, mass-assignment/ReDoS/NoSQL/CORS guards, `/api/health`, `MONGODB_URI` priority, production `503`, and **`PH-09` `NODE_ENV=production` seeding guard**) |
-| **TypeScript & Client Build** | `npm run lint` (`tsc --noEmit`), `npm run build` (`vite build`), `bun audit` | **PASS (0 errors, 0 CVEs)** | `0` TS errors, Vite client bundle built cleanly, `0` vulnerabilities across `324` packages |
+| **`npm run test:security`** (`tsx test/withdrawalSecurityTests.ts`) | Withdrawal state-machine, concurrency & rollback | **7 PASS · 0 FAIL** | `WS-01`–`WS-07` PASS (terminal-state locks, `CANCELLED` blocks, concurrent approve/reject races, double-refund prevention, and `WS-07` `AuditLog` failure rollback preserving `PROCESSING`/`PENDING`) |
+| **`npm run test:kpi`** (`tsx test/kpiAnalyticsTests.ts`) | Analytics & schema-backed KPI accuracy | **7 PASS · 0 FAIL** | `KPI-TEST-01`–`KPI-TEST-07` PASS (KPIs 18, 19, 25, 28, 30, 31, 33, 34, **`KPI-40` per-currency `INR`/`USD`/`EUR`**, currency/status separation, UTC bounds, empty-collection zero safety) |
+| **`npm run test:hardening`** (`tsx test/platformHardeningTests.ts`) | Hardening, referral, sandbox payout, DB config & seed guard | **9 PASS · 0 FAIL** | `PH-01`–`PH-09` PASS (`Referral`, `SandboxPaymentProvider`, idempotency replay log, mass-assignment/ReDoS/NoSQL/CORS guards, `/api/health`, `MONGODB_URI` priority, production `503`, `PH-09` `NODE_ENV=production` seeding guard) |
+| **`npm run test:p0`** (`tsx test/p0ReliabilitySecurityTests.ts`) | Phase P0 ledger, DB reliability, auth & finalization | **12 PASS · 0 FAIL** | `P0-01`–`P0-12` PASS (balanced journal legs, signup ledger, upsert/claim-daily races, spin failure refund, `runInTransaction` rollback, bundle credential cleanup, JWT revocation/lockout/status, rate limits, `IdempotencyLock`, route rollbacks, CSV sanitization, admin payout/audit APIs, and `migrate:atlas`) |
+| **`npm run test:replset`** (`tsx test/replicaSetTransactionTests.ts`) | Isolated replica-set `ClientSession` tx suite | **4 PASS · 0 FAIL** | `RS-01`–`RS-04` PASS (`MongoMemoryReplSet` ACID commit, `AuditLog`/`JournalEntry` abort, concurrent duplicate `11000` tx recovery, and failed signup abort) |
+| **TypeScript, Client Build & Audit** | `npm run lint`, `npm run build`, `bun audit` | **PASS (0 errors, 0 CVEs)** | `0` TS errors, clean Vite production bundle (`0` embedded demo credentials), and `0` dependency vulnerabilities |
 | **Live Render + Atlas Check** | Hosted Render service (`https://veloop-rewards-fpii.onrender.com/`) | **Verified Externally** | Production deployment succeeded; MongoDB Atlas connection healthy (`connected: true`, `persistent: true`); existing `SIMULATED_DEMO_DATA` preserved |
 | **Browser / UI E2E Tests** | React SPA pages (`src/pages/*`) | **NOT TESTABLE** *(in container)* | No headless Chromium/Playwright/Cypress binary installed inside container |
 
-**Total Automated Backend Assertions:** **43 PASS · 0 FAIL · 1 NOT_TESTABLE (`TC-23` inside container)**.
+**Total Automated Backend Assertions:** **61 PASS · 0 FAIL · 1 NOT_TESTABLE (`TC-23` inside container)**.
 
 ### 2.2 Documentation Synchronization & Historical Records
-All repository documentation (`/TEST_EVIDENCE_REPORT.md`, `/Test_cases.md`, `/Database_design.md`, `/Production_Integration_Roadmap.md`, `/Wallet_Withdrawal_Security.md`, `/KPI_Validation_Report.md`, `/Analytics_Specification.md`, `/ER_Relationship_Validation.md`, `/README.md`, and this `/FINAL_PROJECT_AUDIT.md`) has been synchronized with the latest `43 PASS` baseline, `Referral` collection, `MONGODB_URI`-first connection logic, Render + Atlas status, and production demo-seeding guard:
-
-1. **`/Test_Execution_Report.md` (Dated `2026-11-19`) — Historical Baseline Preserved:**
-   - Intentionally preserves the original `2026-11-19T10:19:40Z` `21 PASS / 2 NOT_TESTABLE` execution dates and logs without rewriting history, with a top **Historical Record & Superseding Baseline Notice** pointing reviewers to `/TEST_EVIDENCE_REPORT.md` and `/FINAL_PROJECT_AUDIT.md`.
-2. **Container Metadata Note:**
-   - `/app/applet` contains no `.git` metadata inside the local sandbox container, and the container itself is not IP-allowlisted on MongoDB Atlas (`TC-23` remains `NOT_TESTABLE` locally despite verified live Render + Atlas connectivity).
+All 11 repository documentation files (`README.md`, `TEST_EVIDENCE_REPORT.md`, `Test_cases.md`, `Database_design.md`, `Production_Integration_Roadmap.md`, `Wallet_Withdrawal_Security.md`, `KPI_Validation_Report.md`, `Analytics_Specification.md`, `ER_Relationship_Validation.md`, `Test_Execution_Report.md` [preserving original `2026-11-19` execution dates/rows under its top superseding notice], and this `FINAL_PROJECT_AUDIT.md`) are synchronized with the **`61 PASS`** baseline, `9` MongoDB collections, `migrate:atlas` script, and production demo-seeding guard.
+- **Container Metadata Note:** `/app/applet` contains no `.git` directory in the sandbox container, and ephemeral container outbound IPs are not allowlisted on MongoDB Atlas (`TC-23` remains `NOT_TESTABLE` locally despite verified hosted Render + Atlas connectivity).
 
 ---
 
@@ -93,21 +92,18 @@ All repository documentation (`/TEST_EVIDENCE_REPORT.md`, `/Test_cases.md`, `/Da
 
 ---
 
-## 4. Outstanding Bugs, Resolved Fixes & Technical Debt
+## 4. Resolved Fixes & Remaining Technical Debt
 
-| Severity | Area & Location | Concrete Finding Verified in Source | Impact / Risk |
+| Severity | Area & Location | Concrete Verification in Source | Impact / Status |
 | :---: | :--- | :--- | :--- |
-| **RESOLVED & DEPLOYED** | **Production Demo Auto-Seeding Guard**<br>`/server/seed/seedData.ts`, `/server.ts`, `/test/platformHardeningTests.ts` (`PH-09`) | `isProductionEnvironment()`, `seedIfAllowed()`, and an entry guard in `seedInitialData()` strictly block demo user/wallet/ledger/payout seeding when `NODE_ENV=production` (or in-flight startup), while preserving dev/test seeding and existing Atlas records. | **Fixed & Deployed.** Prevents public demo accounts/records from ever auto-seeding into empty production databases; verified by automated test **`PH-09` (`PASS`)**. |
-| **HIGH** | **Env Var Drift (`MONGODB_URI` + `MONGODB_URL`)**<br>`/server/db.ts` | Both `MONGODB_URI` and `MONGODB_URL` may coexist (`duplicateEnvVarsDetected: true`). `MONGODB_URI` now takes precedence cleanly. | Operational confusion if a legacy `MONGODB_URL` variable is left behind and rotated inconsistently. |
-| **HIGH** | **No Multi-Document ACID Transactions**<br>`walletService.ts`, `payoutService.ts`, `authRoutes.ts` | Sequential writes across `Wallet`, `WalletTransaction`, `Withdrawal`, `User`, `Referral`, and `AuditLog` run without Mongoose `ClientSession` transactions. | A process crash or DB error mid-operation (e.g., after `User.create` or `Wallet.findOneAndUpdate`) can leave partial state without automatic rollback. |
-| **HIGH** | **Daily Reward 24h Cooldown Race**<br>`/server/routes/walletRoutes.ts:119-163` | Non-atomic `WalletTransaction.findOne()` read before two sequential `WalletService.creditWallet()` calls (`+250 ves`, `+1 spins`). | Concurrent parallel `POST /api/wallet/claim-daily` requests can pass the check simultaneously and double-claim daily rewards. |
-| **MEDIUM** | **Fortune Wheel Partial-Failure Risk**<br>`/server/routes/walletRoutes.ts:166-205` | Debits `-1 spin` before crediting the prize (`Math.random()`), with no transaction or compensating spin refund if `creditWallet()` fails. | User could lose a spin without receiving the prize on transient DB error. |
-| **MEDIUM** | **Unthrottled Public & Reward Endpoints**<br>`referralRoutes.ts:8`, `walletRoutes.ts:119,166` | `GET /api/referrals/validate/:code` returns `{ valid, referralCode, referrerFirstName }` with no `rateLimiter`, and `/wallet/claim-daily`, `/wallet/spin`, `/admin/*` lack route rate limits. Also `rateLimiter` (`rateLimiter.ts`) is an in-memory `Map`. | Public referral code enumeration/scraping risk; rate limits do not synchronize across multiple server instances behind a load balancer. |
-| **MEDIUM** | **JWT Session Storage & Revocation**<br>`auth.ts`, `src/context/AuthContext.tsx:26` | 7-day JWTs stored in browser `localStorage` (`veloop_token`) without refresh rotation, logout revocation, or Admin MFA. *(Note: XSS surface is currently low due to React escaping, zero `dangerouslySetInnerHTML`, and `X-Content-Type-Options`.)* | Longer blast radius if a token leaks; admin console relies solely on single-factor email/password. |
-| **MEDIUM** | **Missing Account Status & Withdrawal Cancel APIs**<br>`adminRoutes.ts`, `withdrawalRoutes.ts` | `User.accountStatus` supports `active`/`suspended`/`locked`, and `Withdrawal.status` supports `CANCELLED`, but no `PATCH /api/admin/users/:id/status` or `PATCH /api/withdrawals/:id/cancel` endpoint exists. | Admins cannot suspend/unlock users via UI/API; users cannot cancel pending withdrawals; `AnalyticsService` groups `CANCELLED` under `rejectedCount`. |
-| **LOW** | **`GET /api/wallet/summary` Edge Fallback**<br>`/server/routes/walletRoutes.ts:45` | `creditAgg.length > 0 ? creditAgg[0].total : wallet.ves` falls back to `wallet.ves` instead of `0` when no `COMPLETED` VEs credits exist. | Potentially inaccurate `totalEarnedVes` on edge-case accounts whose balance wasn't backed by `COMPLETED` VEs credits. |
-| **LOW** | **Wallet Auto-Provision Race**<br>`walletService.ts:70` | Concurrent first credits for a wallet-less `userId` can hit `E11000` on `Wallet.create` *(Note: `TransactionHistoryPage.tsx` source dropdown mismatch has been fixed to include all active transaction sources)*. | Rare concurrency failure on brand-new wallet creation. |
-| **LOW** | **CSV Formula Injection Hygiene**<br>`/src/components/AdminAnalyticsTab.tsx:27-38` | `escapeCell` escapes quotes/commas/newlines cleanly, but does not prefix leading `=`, `+`, `-`, `@` characters in user-supplied descriptions/names. | Best-practice spreadsheet safety improvement before production admin exports. |
+| **RESOLVED & DEPLOYED** | **Production Demo Auto-Seeding Guard**<br>`/server/seed/seedData.ts`, `/server.ts` (`PH-09`) | `isProductionEnvironment()`, `seedIfAllowed()`, and `seedInitialData()` block auto-seeding in `NODE_ENV=production` while preserving dev/test seeding and Atlas data. | **Fixed (`PH-09` `PASS`).** |
+| **RESOLVED** | **Double-Entry `JournalEntry` + `ClientSession` TX**<br>`/server/models/JournalEntry.ts`, `/server/utils/dbTransaction.ts`, `/server/scripts/migrateLegacyAtlas.ts` | Per-currency balanced DEBIT/CREDIT journal legs on all mutations + signup starter ledger (`P0-01`, `P0-02`); `runInTransaction()` runs ACID `ClientSession` transactions on replica sets/Atlas (`RS-01`–`RS-04` `PASS`) and structured rollbacks on standalone nodes (`P0-05`, `P0-10`, `WS-07`). | **Fixed (`RS-01`–`04`, `P0-01`–`12` `PASS`).** Standalone dev mode still lacks OS-crash atomicity vs Atlas replica sets. |
+| **RESOLVED** | **Withdrawal Race, `IdempotencyLock` & Audit Rollback**<br>`/server/services/payoutService.ts`, `/server/models/IdempotencyLock.ts` | Duplicate `idempotencyKey` serialization under replica-set tx (`RS-03`) and standalone `IdempotencyLock` (`P0-09`); `WS-07` restores `PENDING`/`PROCESSING` and reverses standalone refunds if `AuditLog.create` fails. | **Fixed (`WS-07`, `P0-09`, `RS-03` `PASS`).** |
+| **RESOLVED** | **Claim-Daily Race, `getWallet` Upsert, Spin Refund & Summary**<br>`/server/services/walletService.ts`, `/server/routes/walletRoutes.ts` | Atomic `lastDailyClaimAt` claim filter, `getWallet` upsert, mid-flight spin prize refund (`P0-03`), `totalEarnedVes: 0` empty fallback, and `PROCESSING` withdrawal counts (`P0-04`). | **Fixed (`P0-03`, `P0-04` `PASS`).** |
+| **RESOLVED** | **Auth Revocation, Lockout, Bundle & Rate Limits**<br>`/server/middleware/auth.ts`, `rateLimiter.ts`, `authRoutes.ts`, `LoginPage.tsx`, `/vite.config.ts` | `tokenVersion` immediate revocation (`401`), 5-fail temporary lockout (`423`), 8+ mixed-case/digit password rule (`P0-02`), `/vite.config.ts` cross-platform build guard removing dev demo helpers from `dist/assets/*.js` (`P0-06`), `PATCH /api/admin/users/:id/status`, rate limits across claims/spins/referrals/admin (`P0-08`). | **Fixed (`P0-02`, `P0-06`–`08` `PASS`).** Rate-limit storage stays single-instance in memory (needs Redis for multi-pod scaling). |
+| **RESOLVED** | **CSV Sanitization, `KPI-40` & Admin Console UX**<br>`/src/utils/csvExport.ts`, `analyticsService.ts`, `AdminDashboardPage.tsx`, `PayoutPage.tsx` | Formula prefix neutralization (`P0-11`), `KPI-40` per-currency `APPROVED` payout totals (`INR`/`USD`/`EUR`, `KPI-TEST-07`), `/api/admin/payout-options` + toggle, EUR symbol support, user status & audit pagination/filters. | **Fixed (`KPI-TEST-07`, `P0-11` `PASS`).** |
+| **HIGH** | **Env Var Drift (`MONGODB_URI` + `MONGODB_URL`)**<br>`/server/db.ts` | Both `MONGODB_URI` and `MONGODB_URL` can coexist in external deployment config; canonical `MONGODB_URI` is prioritized cleanly. | Operational risk if legacy `MONGODB_URL` is stale. |
+| **MEDIUM** | **Withdrawal Cancellation Route & In-Memory Analytics**<br>`withdrawalRoutes.ts`, `analyticsService.ts` | No user-facing `PATCH /api/withdrawals/:id/cancel` route (`CANCELLED` grouped with `REJECTED`); `AnalyticsService` uses `.lean()` scans instead of `$group` pipelines. | Future enhancement before high-volume commercial scaling. |
 
 ---
 
@@ -115,9 +111,9 @@ All repository documentation (`/TEST_EVIDENCE_REPORT.md`, `/Test_cases.md`, `/Da
 
 | System Area | Current Implemented Behavior (`SIMULATED_DEMO_DATA`) | Production Requirement (**NOT IMPLEMENTED / NOT CONNECTED**) |
 | :--- | :--- | :--- |
-| **Database & Persistence** | **Render + MongoDB Atlas connected (`healthy`, `connected: true`, `persistent: true`)** preserving existing Atlas `SIMULATED_DEMO_DATA`, with `NODE_ENV=production` auto-seeding blocked (`PH-09`). Local container tests use embedded `MongoMemoryServer` fallback (`persistent: false`). | Live VELOOP production cluster isolation (M10+ VPC peering, PITR backups) fed exclusively by real VELOOP production traffic (`dataOrigin: 'production'`). |
+| **Database & Persistence** | **Render + MongoDB Atlas connected (`healthy`, `connected: true`, `persistent: true`)** preserving existing Atlas `SIMULATED_DEMO_DATA`, with `NODE_ENV=production` auto-seeding blocked (`PH-09`) and `npm run migrate:atlas` ready. Local container tests use embedded `MongoMemoryServer` / `MongoMemoryReplSet` (`persistent: false`). | Live VELOOP production cluster isolation (M10+ VPC peering, PITR backups) fed exclusively by real VELOOP production traffic (`dataOrigin: 'production'`). |
 | **User Accounts & Records** | Seeded `SIMULATED_DEMO_DATA` accounts (`demo@veloop.test`, `admin@veloop.test`) plus sandbox test signups. | Live VELOOP user database / Core Auth SSO integration + staged identity reconciliation (`user_reconciliation_queue`) (**NOT IMPLEMENTED / NOT CONNECTED**). |
-| **Payout & Cash Settlement** | `SandboxPaymentProvider` (`providerMode: 'SANDBOX_SIMULATED'`) generates synthetic `SBX-*` refs (`SIMULATED_DEMO_DATA`). **Zero real money, UPI transfers, PayPal disbursements, or gift codes are sent.** | Live RazorpayX/Cashfree IMPS/UPI, PayPal Payouts, and Voucher API integrations with signed settlement/reversal webhooks (**NOT IMPLEMENTED / NOT CONNECTED**). |
+| **Payout & Cash Settlement** | `SandboxPaymentProvider` (`providerMode: 'SANDBOX_SIMULATED'`) generates synthetic `SBX-*` refs (`SIMULATED_DEMO_DATA`). **Zero real money, UPI transfers, PayPal disbursements, or gift codes are sent.** | Live RazorpayX/Cashfree IMPS/UPI, PayPal Payouts, and Voucher API integrations with signed settlement/reversal webhooks, async reconciliation & DLQ (**NOT IMPLEMENTED / NOT CONNECTED**). |
 | **Ad & Game Event Streams** | Daily claim (`+250 VEs`) and local Fortune Wheel (`Math.random()`); seeded static `AD_REWARD`/`GAME_REWARD` entries (`SIMULATED_DEMO_DATA`). | Server-to-server (S2S) verified ad-mediation postbacks (`AdRevenue`), `SessionLogs`, `TaskEvents`, `FeatureEvents`, and authoritative game-server event bus (**NOT IMPLEMENTED / NOT CONNECTED**). |
 | **Analytics & Flagging** | `GET /api/admin/analytics` hardcodes `productionDataConnected: false` and tags metrics `SIMULATED_DEMO_DATA`. | Schema-level `dataOrigin: 'production' | 'simulated'` partition across all models so live VELOOP KPIs never mix with demo/QA rows (**NOT IMPLEMENTED / NOT CONNECTED**). |
 | **Referral Payouts** | Schema + attribution active (`TC-19` `PASS`), `rewardAmountVes: 0` (`PENDING_BUSINESS_RULE`). | Automated reward crediting enabled **only** after VELOOP approves qualification rules and bonus amounts (**NOT IMPLEMENTED / NOT CONNECTED**). |
@@ -131,34 +127,26 @@ Audit verified against `/KPI_Validation_Report.md`, `/Analytics_Specification.md
 | Classification | Count | KPI IDs | Status & Notes |
 | :--- | :---: | :--- | :--- |
 | **Validated** | **28** | `KPI-01, 03, 04, 11, 12, 13, 14, 15, 18, 19, 22, 23, 24, 25, 28, 29, 30, 31, 33, 34, 35, 36, 37, 38, 42, 43, 44, 45` | Implemented in `GET /api/admin/analytics` with symmetrical UTC date boundaries, currency/status isolation, zero-denominator guards, replay logging (`KPI-34`), and `Referral` conversion tracking (`KPI-45`). |
-| **Needs Business Confirmation** | **12** | `KPI-02, 05, 09, 16, 17, 20, 21, 26, 32, 39, 40, 41` | `KPI-02, 21, 39` are computed in `analyticsService.ts`; `KPI-40` (`totalPayoutValueINR`/`USD`) remains stubbed at `0` despite `Withdrawal.payoutCurrency` now being persisted; `KPI-05, 09, 16, 17, 20, 26, 32, 41` await stakeholder definitions (admin exclusion, active window, official VE-to-USD FX rate, excluding `REFUND` from gross credits, UTC vs. IST timezone). |
-| **Not Testable** | **6** | `KPI-06, 07, 08, 10, 27, 46` | Missing `SessionLogs` / `lastLoginAt` (`KPI-06, 07, 08, 10`) and missing external `AdRevenue` / net monetization feed (`KPI-27, 46`). *(Down from 7 after `KPI-34` became Validated.)* |
+| **Needs Business Confirmation** | **12** | `KPI-02, 05, 09, 16, 17, 20, 21, 26, 32, 39, 40, 41` | `KPI-02, 21, 39, 40` are computed in `analyticsService.ts` (`KPI-40` aggregates `totalPayoutValueINR`/`USD`/`EUR` for `APPROVED` withdrawals; unified USD FX consolidation still awaits Finance approval); `KPI-05, 09, 16, 17, 20, 26, 32, 41` await stakeholder definitions. |
+| **Not Testable** | **6** | `KPI-06, 07, 08, 10, 27, 46` | Missing `SessionLogs` / `lastLoginAt` (`KPI-06, 07, 08, 10`) and missing external `AdRevenue` / net monetization feed (`KPI-27, 46`). |
 | **Total** | **46** | `KPI-01` – `KPI-46` | `28 + 12 + 6 = 46` (`100%` accounted for; zero fabricated metrics). |
 
-### Missing API Tests & Security Checks Identified
-1. **HTTP Endpoints Without Direct Automated API Tests in `/test/*.ts`:**
-   - `GET /api/wallet/summary` (including edge fallback behavior)
-   - `GET /api/auth/me`
-   - `GET /api/withdrawals` (pagination & status filtering) and `GET /api/withdrawals/:id` (IDOR ownership check verified in code, untested over HTTP)
-   - `GET /api/admin/users`, `GET /api/admin/withdrawals`, `GET /api/admin/audit-logs`, `POST /api/admin/wallet/debit`, `POST /api/admin/payout-options`, `GET /api/admin/db-status`, `POST /api/admin/db-reconnect`
-   - Concurrent `POST /api/wallet/claim-daily` and `POST /api/wallet/spin` race tests
-2. **Browser / Visual E2E Suite:** Zero headless browser E2E coverage (Playwright/Cypress) for React UI forms, CSV export downloads, auth redirects, and error states.
-3. **Production Infrastructure Security & Readiness Checks:** External Atlas failover/backup restore test (`TC-23`), Redis-backed rate limiting, webhook HMAC signature verification (once gateways are added), and removal of demo quick-login buttons / auto-seeding before real production launch.
+### Remaining Untested Manual / Enterprise Scope
+1. **Browser / Visual E2E Suite:** Zero headless browser E2E coverage (Playwright/Cypress) for React UI interactions, modal state, CSV export downloads, auth redirects, and error states (`NOT_TESTABLE` inside container without headless browser binaries).
+2. **Production Infrastructure Checks:** External Atlas failover/backup-restore test (`TC-23` inside container), Redis-backed multi-pod rate limiting, and webhook HMAC verification (once real payment gateways are integrated).
 
 ---
 
-## 7. Completed Milestones vs. Remaining Work (Internship vs. Commercial Launch)
+## 7. Completed Milestones vs. Commercial Launch Requirements
 
-### 7.1 Completed Verification & Remaining Steps Before Internship / Mentor Submission
-1. **Sync All Repository Documentation (`COMPLETED`):** Synchronized `README.md`, `TEST_EVIDENCE_REPORT.md`, `Test_cases.md`, `Database_design.md`, `Production_Integration_Roadmap.md`, `Wallet_Withdrawal_Security.md`, `KPI_Validation_Report.md`, `Analytics_Specification.md`, `ER_Relationship_Validation.md`, and `FINAL_PROJECT_AUDIT.md` with the **`43 PASS · 0 FAIL · 1 NOT_TESTABLE`** baseline (preserving `2026-11-19` historical dates in `Test_Execution_Report.md` with a superseding notice).
-2. **Production Demo-Seeding Guard & Render + Atlas Deployment (`COMPLETED`):** Deployed `isProductionEnvironment()` / `seedIfAllowed()` / `seedInitialData()` guard (`PH-09` `PASS`), verified Render deployment + MongoDB Atlas **`healthy` / `connected=true` / `persistent=true`**, and preserved existing Atlas `SIMULATED_DEMO_DATA`.
-3. **Capture Manual Browser Walkthrough Screenshots/Checklist *(Recommended Final Check)*:** Test Login, Register (with `?ref=`), Wallet Claim/Spin, Payout Request, Withdrawals History, Admin Queue Approve/Reject, and Admin Analytics CSV export in Chrome on `https://veloop-rewards-fpii.onrender.com/`.
-4. **Present Honest Scope to Mentors:** Clearly state that wallet balances, payouts, withdrawals, and analytics are `SIMULATED_DEMO_DATA`, payment rails use `SandboxPaymentProvider` (`NOT IMPLEMENTED`), automatic referral VEs payouts are paused (`PENDING_BUSINESS_RULE`), and live VELOOP production telemetry (`Core Auth`, `SessionLogs`, `AdRevenue`) is `NOT CONNECTED`.
+### 7.1 Completed Verification for Internship / Mentor Submission
+1. **Core, P0 & Finalization Hardening (`COMPLETED`):** Balanced double-entry `JournalEntry` accounting (`9` collections), `runInTransaction()` `ClientSession` transactions (`RS-01`–`RS-04`), concurrent duplicate `IdempotencyLock` (`P0-09`), `WS-07` rollback parity, daily claim & spin failure fixes, JWT revocation & lockout, bundle secret cleanup, CSV formula sanitization, `KPI-40`, Admin UI filters/pagination/toggles, and `npm run migrate:atlas` (`P0-12`).
+2. **All 11 Repository Documentation Files Synchronized (`COMPLETED`):** Every report matches the verified **`61 PASS · 0 FAIL · 1 NOT_TESTABLE`** test baseline, preserving `2026-11-19` historical dates in `Test_Execution_Report.md` intact.
+3. **Production Demo-Seeding Guard & Render + Atlas Deployment (`COMPLETED`):** Deployed `isProductionEnvironment()` / `seedIfAllowed()` / `seedInitialData()` guard (`PH-09` `PASS`), verified Render deployment + MongoDB Atlas **`healthy` / `connected=true` / `persistent=true`**.
 
 ### 7.2 Required Before Real Commercial Production Cutover (Post-Internship)
-1. Gate or remove 1-click Demo Login quick-fill buttons in `LoginPage.tsx` before real commercial launch, and remove any unused duplicate `MONGODB_URL` env var alongside canonical `MONGODB_URI`.
-2. Add atomic DB lock / unique daily claim key on `claim-daily`, `ClientSession` multi-document transactions on Atlas replica sets, Redis-backed rate limits covering `/api/referrals/validate/:code`, `/claim-daily`, and `/spin`, and CSV formula-injection prefixing.
-3. Implement `PATCH /api/admin/users/:id/status`, `PATCH /api/withdrawals/:id/cancel`, aggregate `KPI-40` INR/USD totals in `AnalyticsService`, obtain stakeholder sign-off on the 12 confirmation KPIs + referral payout rules, and integrate real payment gateways (`RazorpayX`/`Cashfree`/`PayPal`) and live VELOOP data feeds (`NOT IMPLEMENTED / NOT CONNECTED`).
+1. Remove any unused duplicate `MONGODB_URL` env var alongside canonical `MONGODB_URI`, and apply `npm run migrate:atlas -- --apply --confirm-atlas-migration` after reviewing `--dry-run` output.
+2. Add Redis-backed distributed rate limiting, Admin MFA/SSO, `PATCH /api/withdrawals/:id/cancel`, `$group` analytics pipelines, stakeholder sign-off on the 12 confirmation KPIs + referral payout rules, and real payment gateway integrations (`RazorpayX`/`Cashfree`/`PayPal`) + live VELOOP data feeds (**NOT IMPLEMENTED / NOT CONNECTED**).
 
 ---
 
@@ -166,8 +154,8 @@ Audit verified against `/KPI_Validation_Report.md`, `/Analytics_Specification.md
 
 | Assessment Dimension | Rating | Verdict |
 | :--- | :---: | :--- |
-| **Core Architecture & Feature Completeness** | **Strong (90%)** | Full-stack multi-currency wallet, double-entry ledger, withdrawal state machine, referral tracking, audit logging, and KPI analytics cleanly implemented. |
-| **Automated Backend & Security Verification** | **Strong (90%)** | `43 PASS / 0 FAIL / 1 NOT_TESTABLE` (`TC-23` inside container), `PH-09` production seed guard verified, `0` TS errors, `0` npm/bun audit CVEs; lacks browser E2E and a few secondary route HTTP tests. |
+| **Core Architecture & Double-Entry Accounting** | **Strong (95%)** | Full-stack multi-currency wallet, balanced double-entry journal (`JournalEntry`), withdrawal state machine, `runInTransaction` `ClientSession` support, referral tracking, audit logging, and KPI analytics. |
+| **Automated Backend & Security Verification** | **Strong (95%)** | `61 PASS / 0 FAIL / 1 NOT_TESTABLE` (`TC-23` inside container) across 6 suites (`npm test`, `test:security`, `test:kpi`, `test:hardening`, `test:p0`, `test:replset`), `0` TS errors, `0` audit CVEs; lacks only headless browser E2E inside container. |
 | **Hosted Deployment & Database Persistence** | **Verified (Demo Scope)** | Render deployment healthy with MongoDB Atlas `connected=true`, `persistent=true`, existing `SIMULATED_DEMO_DATA` preserved, and `NODE_ENV=production` auto-seeding disabled. |
 | **Internship / Academic Evaluation Readiness** | **READY** | Complete functional prototype, verified live Render + Atlas persistence (`SIMULATED_DEMO_DATA`), synchronized evidence reports, and explicit scope boundaries for mentor review. |
-| **Commercial Production Readiness** | **NOT READY (Real Integrations Pending)** | Requires fixing `claim-daily` concurrency & multi-doc `ClientSession` transactions, **live payment gateway integration (NOT IMPLEMENTED)**, **actual VELOOP production data feeds (NOT CONNECTED)**, and stakeholder KPI/referral rule sign-off. |
+| **Commercial Production Readiness** | **NOT READY (Real Integrations Pending)** | Requires **live payment gateway integration (NOT IMPLEMENTED)**, **actual VELOOP production data feeds (NOT CONNECTED)**, stakeholder KPI/referral rule sign-off, and distributed Redis rate-limiting / MFA hardening. |

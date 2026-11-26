@@ -1,20 +1,31 @@
 import { Router, Response } from 'express';
 import { randomUUID } from 'crypto';
 import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth.js';
+import { rateLimiter } from '../middleware/rateLimiter.js';
 import { User } from '../models/User.js';
-import { Wallet } from '../models/Wallet.js';
+import { Wallet, CurrencyType } from '../models/Wallet.js';
+import { WalletTransaction } from '../models/WalletTransaction.js';
+import { JournalEntry } from '../models/JournalEntry.js';
 import { Withdrawal } from '../models/Withdrawal.js';
 import { AuditLog } from '../models/AuditLog.js';
 import { PayoutOption } from '../models/PayoutOption.js';
 import { WalletService } from '../services/walletService.js';
 import { PayoutService } from '../services/payoutService.js';
-import { CurrencyType } from '../models/Wallet.js';
+import { runInTransaction } from '../utils/dbTransaction.js';
 import { hasUnsafeMongoKeys, isPlainObject, parseOptionalStringParam } from '../utils/validation.js';
 
 const router = Router();
 
 router.use(authenticateToken);
 router.use(requireAdmin);
+router.use(
+  rateLimiter({
+    windowMs: 60000,
+    maxRequests: 120,
+    namespace: 'admin-api',
+    message: 'Too many admin requests, please slow down'
+  })
+);
 
 router.get('/users', async (_req: AuthRequest, res: Response): Promise<void> => {
   try {
@@ -44,6 +55,93 @@ router.get('/users', async (_req: AuthRequest, res: Response): Promise<void> => 
     res.json({ success: true, users: result });
   } catch {
     res.status(500).json({ success: false, message: 'Failed to fetch users' });
+  }
+});
+
+router.patch('/users/:id/status', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const targetUserId = (req.params.id || '').trim();
+    const body = isPlainObject(req.body) ? req.body : {};
+    if (hasUnsafeMongoKeys(body)) {
+      res.status(400).json({ success: false, message: 'Invalid request payload' });
+      return;
+    }
+
+    const { accountStatus, reason } = body;
+    const validStatuses = new Set(['active', 'suspended', 'locked']);
+    if (typeof accountStatus !== 'string' || !validStatuses.has(accountStatus)) {
+      res.status(400).json({
+        success: false,
+        message: 'accountStatus must be one of: active, suspended, locked'
+      });
+      return;
+    }
+
+    if (reason !== undefined && (typeof reason !== 'string' || reason.length > 300)) {
+      res.status(400).json({
+        success: false,
+        message: 'reason must be a string up to 300 characters'
+      });
+      return;
+    }
+
+    if (targetUserId === req.user!.userId && accountStatus !== 'active') {
+      res.status(400).json({
+        success: false,
+        message: 'Administrators cannot suspend or lock their own active account'
+      });
+      return;
+    }
+
+    const existing = await User.findOne({ userId: targetUserId });
+    if (!existing) {
+      res.status(404).json({ success: false, message: `User not found: ${targetUserId}` });
+      return;
+    }
+
+    const previousStatus = existing.accountStatus;
+    const updateOps: Record<string, any> = {
+      $set: {
+        accountStatus,
+        ...(accountStatus === 'active' ? { failedLoginAttempts: 0, lockUntil: null } : {})
+      }
+    };
+    if (accountStatus !== 'active') {
+      updateOps.$inc = { tokenVersion: 1 };
+    }
+
+    const updated = await User.findOneAndUpdate(
+      { userId: targetUserId },
+      updateOps,
+      { returnDocument: 'after' }
+    );
+
+    await AuditLog.create({
+      actorId: req.user!.userId,
+      action: 'ADMIN_USER_STATUS_UPDATED',
+      targetUserId,
+      targetType: 'User',
+      referenceId: targetUserId,
+      metadata: {
+        previousStatus,
+        newStatus: accountStatus,
+        reason: reason?.trim() || null
+      }
+    });
+
+    res.json({
+      success: true,
+      message: `Account ${targetUserId} status updated to ${accountStatus}`,
+      user: {
+        userId: updated!.userId,
+        name: updated!.name,
+        email: updated!.email,
+        role: updated!.role,
+        accountStatus: updated!.accountStatus
+      }
+    });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err.message || 'Failed to update account status' });
   }
 });
 
@@ -81,6 +179,10 @@ router.patch('/withdrawals/:id/approve', async (req: AuthRequest, res: Response)
   try {
     const withdrawalId = req.params.id;
     const body = isPlainObject(req.body) ? req.body : {};
+    if (hasUnsafeMongoKeys(body)) {
+      res.status(400).json({ success: false, message: 'Invalid request payload' });
+      return;
+    }
     const { reviewNote } = body;
     const adminId = req.user!.userId;
 
@@ -105,6 +207,10 @@ router.patch('/withdrawals/:id/reject', async (req: AuthRequest, res: Response):
   try {
     const withdrawalId = req.params.id;
     const body = isPlainObject(req.body) ? req.body : {};
+    if (hasUnsafeMongoKeys(body)) {
+      res.status(400).json({ success: false, message: 'Invalid request payload' });
+      return;
+    }
     const { rejectionReason } = body;
     const adminId = req.user!.userId;
 
@@ -128,6 +234,10 @@ router.patch('/withdrawals/:id/reject', async (req: AuthRequest, res: Response):
 router.post('/wallet/credit', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const body = isPlainObject(req.body) ? req.body : {};
+    if (hasUnsafeMongoKeys(body)) {
+      res.status(400).json({ success: false, message: 'Invalid request payload' });
+      return;
+    }
     const { targetUserId, currency, amount, reason } = body;
 
     if (
@@ -158,20 +268,49 @@ router.post('/wallet/credit', async (req: AuthRequest, res: Response): Promise<v
       return;
     }
 
-    const result = await WalletService.creditWallet({
-      userId: cleanUserId,
-      currency: cleanCurrency,
-      amount: numAmount,
-      source: 'ADMIN_CREDIT',
-      description: cleanReason || `Admin credit granted by ${req.user!.name} (${req.user!.email})`
-    });
+    const { result } = await runInTransaction(async ({ session, transactional }) => {
+      const opResult = await WalletService.creditWallet({
+        userId: cleanUserId,
+        currency: cleanCurrency,
+        amount: numAmount,
+        source: 'ADMIN_CREDIT',
+        referenceType: 'ADMIN_ADJUSTMENT',
+        description: cleanReason || `Admin credit granted by ${req.user!.name} (${req.user!.email})`,
+        session
+      });
 
-    await AuditLog.create({
-      actorId: req.user!.userId,
-      action: 'ADMIN_WALLET_CREDIT',
-      targetUserId: cleanUserId,
-      targetType: 'Wallet',
-      metadata: { currency: cleanCurrency, amount: numAmount, reason: cleanReason || null }
+      const auditPayload = {
+        actorId: req.user!.userId,
+        action: 'ADMIN_WALLET_CREDIT',
+        targetUserId: cleanUserId,
+        targetType: 'Wallet',
+        metadata: { currency: cleanCurrency, amount: numAmount, reason: cleanReason || null }
+      };
+
+      try {
+        if (session) {
+          await AuditLog.create([auditPayload], { session });
+        } else {
+          await AuditLog.create(auditPayload);
+        }
+        return opResult;
+      } catch (auditErr) {
+        if (!transactional) {
+          if (opResult.transaction.journalGroupId) {
+            await JournalEntry.deleteMany({ journalGroupId: opResult.transaction.journalGroupId }).catch(
+              () => undefined
+            );
+          }
+          await WalletTransaction.deleteOne({ transactionId: opResult.transaction.transactionId }).catch(
+            () => undefined
+          );
+          await Wallet.findOneAndUpdate(
+            { userId: cleanUserId, [cleanCurrency]: { $gte: numAmount } },
+            { $inc: { [cleanCurrency]: -numAmount } }
+          ).catch(() => undefined);
+        }
+        throw auditErr;
+      }
     });
 
     res.json({
@@ -188,6 +327,10 @@ router.post('/wallet/credit', async (req: AuthRequest, res: Response): Promise<v
 router.post('/wallet/debit', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const body = isPlainObject(req.body) ? req.body : {};
+    if (hasUnsafeMongoKeys(body)) {
+      res.status(400).json({ success: false, message: 'Invalid request payload' });
+      return;
+    }
     const { targetUserId, currency, amount, reason } = body;
 
     if (
@@ -218,20 +361,49 @@ router.post('/wallet/debit', async (req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    const result = await WalletService.debitWallet({
-      userId: cleanUserId,
-      currency: cleanCurrency,
-      amount: numAmount,
-      source: 'ADMIN_DEBIT',
-      description: cleanReason || `Admin debit processed by ${req.user!.name} (${req.user!.email})`
-    });
+    const { result } = await runInTransaction(async ({ session, transactional }) => {
+      const opResult = await WalletService.debitWallet({
+        userId: cleanUserId,
+        currency: cleanCurrency,
+        amount: numAmount,
+        source: 'ADMIN_DEBIT',
+        referenceType: 'ADMIN_ADJUSTMENT',
+        description: cleanReason || `Admin debit processed by ${req.user!.name} (${req.user!.email})`,
+        session
+      });
 
-    await AuditLog.create({
-      actorId: req.user!.userId,
-      action: 'ADMIN_WALLET_DEBIT',
-      targetUserId: cleanUserId,
-      targetType: 'Wallet',
-      metadata: { currency: cleanCurrency, amount: numAmount, reason: cleanReason || null }
+      const auditPayload = {
+        actorId: req.user!.userId,
+        action: 'ADMIN_WALLET_DEBIT',
+        targetUserId: cleanUserId,
+        targetType: 'Wallet',
+        metadata: { currency: cleanCurrency, amount: numAmount, reason: cleanReason || null }
+      };
+
+      try {
+        if (session) {
+          await AuditLog.create([auditPayload], { session });
+        } else {
+          await AuditLog.create(auditPayload);
+        }
+        return opResult;
+      } catch (auditErr) {
+        if (!transactional) {
+          if (opResult.transaction.journalGroupId) {
+            await JournalEntry.deleteMany({ journalGroupId: opResult.transaction.journalGroupId }).catch(
+              () => undefined
+            );
+          }
+          await WalletTransaction.deleteOne({ transactionId: opResult.transaction.transactionId }).catch(
+            () => undefined
+          );
+          await Wallet.findOneAndUpdate(
+            { userId: cleanUserId },
+            { $inc: { [cleanCurrency]: numAmount } }
+          ).catch(() => undefined);
+        }
+        throw auditErr;
+      }
     });
 
     res.json({
@@ -249,16 +421,69 @@ router.get('/audit-logs', async (req: AuthRequest, res: Response): Promise<void>
   try {
     const parsedLimit = parseInt(req.query.limit as string, 10);
     const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(200, parsedLimit)) : 50;
-    const logs = await AuditLog.find({}).sort({ createdAt: -1 }).limit(limit);
-    res.json({ success: true, logs });
+    const parsedPage = parseInt(req.query.page as string, 10);
+    const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+
+    const actionCheck = parseOptionalStringParam(req.query.action, 80);
+    const searchCheck = parseOptionalStringParam(req.query.search, 120);
+    if (!actionCheck.valid || !searchCheck.valid) {
+      res.status(400).json({ success: false, message: 'Invalid audit log filter parameter' });
+      return;
+    }
+
+    const query: Record<string, any> = {};
+    if (actionCheck.value && actionCheck.value.toUpperCase() !== 'ALL') {
+      query.action = actionCheck.value;
+    }
+
+    if (searchCheck.value) {
+      const escaped = searchCheck.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.$or = [
+        { actorId: { $regex: escaped, $options: 'i' } },
+        { action: { $regex: escaped, $options: 'i' } },
+        { targetUserId: { $regex: escaped, $options: 'i' } },
+        { targetType: { $regex: escaped, $options: 'i' } },
+        { referenceId: { $regex: escaped, $options: 'i' } }
+      ];
+    }
+
+    const skip = (page - 1) * limit;
+    const [logs, total] = await Promise.all([
+      AuditLog.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit),
+      AuditLog.countDocuments(query)
+    ]);
+
+    res.json({
+      success: true,
+      logs,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit))
+      }
+    });
   } catch {
     res.status(500).json({ success: false, message: 'Failed to retrieve audit trail' });
+  }
+});
+
+router.get('/payout-options', async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const options = await PayoutOption.find({}).sort({ active: -1, requiredAmount: 1 });
+    res.json({ success: true, options });
+  } catch {
+    res.status(500).json({ success: false, message: 'Failed to fetch payout options' });
   }
 });
 
 router.post('/payout-options', async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const body = isPlainObject(req.body) ? req.body : {};
+    if (hasUnsafeMongoKeys(body)) {
+      res.status(400).json({ success: false, message: 'Invalid request payload' });
+      return;
+    }
     const { name, type, currency, payoutValue, requiredAmount, active, metadata } = body;
 
     if (

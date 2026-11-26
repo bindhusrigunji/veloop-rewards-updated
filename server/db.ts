@@ -33,6 +33,7 @@ export interface DBStatus {
   errorCategory?: DBErrorCategory;
   diagnosticHint?: string;
   whitelistNotice?: string;
+  supportsTransactions?: boolean;
 }
 
 export interface ResolvedMongoEnv {
@@ -59,8 +60,38 @@ let dbStatus: DBStatus = {
   envSource: 'NONE',
   configuredEnvVars: [],
   duplicateEnvVarsDetected: false,
-  uriMasked: ''
+  uriMasked: '',
+  supportsTransactions: false
 };
+
+let connectionListenersRegistered = false;
+
+function ensureConnectionListeners(): void {
+  if (connectionListenersRegistered) return;
+  connectionListenersRegistered = true;
+
+  mongoose.connection.on('disconnected', () => {
+    dbStatus.connected = false;
+    dbStatus.persistent = false;
+  });
+
+  mongoose.connection.on('reconnected', () => {
+    dbStatus.connected = true;
+    dbStatus.persistent = dbStatus.mode === 'atlas';
+  });
+}
+
+async function detectReplicaSetTransactions(): Promise<boolean> {
+  try {
+    if (mongoose.connection.readyState !== 1 || !mongoose.connection.db) {
+      return false;
+    }
+    const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+    return Boolean(hello?.setName || hello?.msg === 'isdbgrid');
+  } catch {
+    return false;
+  }
+}
 
 export function normalizeMongoEnvValue(
   raw: string | undefined
@@ -281,6 +312,10 @@ function buildDiagnosticHint(params: {
   return notes.join(' ');
 }
 
+export function getSupportsTransactions(): boolean {
+  return Boolean(dbStatus.supportsTransactions) && mongoose.connection.readyState === 1;
+}
+
 export function getDBStatus(): DBStatus {
   return { ...dbStatus, configuredEnvVars: [...dbStatus.configuredEnvVars] };
 }
@@ -300,6 +335,7 @@ export async function pingDB(): Promise<{ ok: boolean; latencyMs: number; readyS
 }
 
 export async function connectDB(): Promise<string> {
+  ensureConnectionListeners();
   const isProduction = process.env.NODE_ENV === 'production';
   const resolved = resolveMongoEnvConfig(process.env);
   const { uri, envSource, configuredEnvVars, duplicateEnvVarsDetected, hadWrappingQuotes } = resolved;
@@ -372,10 +408,11 @@ export async function connectDB(): Promise<string> {
     try {
       // Pass the trimmed connection string unchanged to the driver to preserve credentials & options
       await mongoose.connect(uri, {
-        serverSelectionTimeoutMS: 5000,
-        connectTimeoutMS: 5000
+        serverSelectionTimeoutMS: isProduction ? 5000 : 3000,
+        connectTimeoutMS: isProduction ? 5000 : 3000
       });
 
+      const supportsTransactions = await detectReplicaSetTransactions();
       dbStatus = {
         mode: 'atlas',
         connected: true,
@@ -388,6 +425,7 @@ export async function connectDB(): Promise<string> {
         uriDatabase: uriDiag.uriDatabase,
         authSource: uriDiag.authSource,
         uriMasked: maskedUri,
+        supportsTransactions,
         ...(duplicateEnvVarsDetected
           ? {
               diagnosticHint: `Connected via ${envSource}, but ${configuredEnvVars.join(
@@ -419,9 +457,15 @@ export async function connectDB(): Promise<string> {
         hadWrappingQuotes
       });
 
-      console.log(
-        `[MongoDB Error] External MongoDB connection via ${envSource} failed (${atlasErrorCategory}: ${sanitizedMsg}).`
-      );
+      if (isProduction) {
+        console.log(
+          `[MongoDB Error] External MongoDB connection via ${envSource} failed (${atlasErrorCategory}: ${sanitizedMsg}).`
+        );
+      } else {
+        console.log(
+          `[MongoDB Notice] External MongoDB via ${envSource} unreachable from this dev environment (${atlasErrorCategory}); using embedded MongoMemoryServer sandbox fallback.`
+        );
+      }
 
       try {
         await mongoose.disconnect();
@@ -445,6 +489,7 @@ export async function connectDB(): Promise<string> {
       uriDatabase: uriDiag?.uriDatabase,
       authSource: uriDiag?.authSource,
       uriMasked: uri ? maskMongoUri(uri) : '',
+      supportsTransactions: false,
       error: atlasFailureError || 'Atlas connection failed in production mode',
       errorCategory: atlasErrorCategory || 'UNKNOWN',
       diagnosticHint,
@@ -468,6 +513,7 @@ export async function connectDB(): Promise<string> {
 
   const memoryUri = mongoMemoryServer.getUri();
   await mongoose.connect(memoryUri);
+  const supportsTransactions = await detectReplicaSetTransactions();
 
   dbStatus = {
     mode: 'embedded',
@@ -481,6 +527,7 @@ export async function connectDB(): Promise<string> {
     ...(uriDiag?.uriDatabase ? { uriDatabase: uriDiag.uriDatabase } : {}),
     ...(uriDiag?.authSource ? { authSource: uriDiag.authSource } : {}),
     uriMasked: maskMongoUri(memoryUri),
+    supportsTransactions,
     ...(atlasFailureError && envSource !== 'NONE' ? { error: atlasFailureError } : {}),
     ...(atlasErrorCategory && envSource !== 'NONE' ? { errorCategory: atlasErrorCategory } : {}),
     ...(diagnosticHint ? { diagnosticHint, whitelistNotice: diagnosticHint } : {})
@@ -499,4 +546,5 @@ export async function closeDB(): Promise<void> {
   }
   dbStatus.connected = false;
   dbStatus.persistent = false;
+  dbStatus.supportsTransactions = false;
 }

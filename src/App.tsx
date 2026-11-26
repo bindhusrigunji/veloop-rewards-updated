@@ -58,7 +58,7 @@ export default function App() {
               <div className="p-8 rounded-3xl bg-white border border-rose-200 shadow-md">
                 <h2 className="text-xl font-bold text-rose-700">Access Restricted</h2>
                 <p className="text-xs text-slate-600 mt-2">
-                  The Admin Console is reserved for system administrators. Please sign in with the Demo Admin account (admin@veloop.test) to access administrative controls.
+                  The Admin Console is reserved for system administrators. Please sign in with an authorized administrator account to access administrative controls.
                 </p>
                 <button
                   onClick={() => setCurrentPage('wallet')}

@@ -28,6 +28,8 @@ export interface IWalletTransaction extends Document {
   balanceAfter: number;
   source: TransactionSource;
   referenceId?: string;
+  referenceType?: string;
+  journalGroupId?: string;
   status: TransactionStatus;
   description: string;
   metadata?: Record<string, any>;
@@ -50,6 +52,8 @@ const WalletTransactionSchema: Schema = new Schema(
     balanceAfter: { type: Number, required: true, min: 0 },
     source: { type: String, required: true },
     referenceId: { type: String },
+    referenceType: { type: String },
+    journalGroupId: { type: String, index: true },
     status: {
       type: String,
       required: true,

@@ -385,6 +385,75 @@ async function runWithdrawalSecuritySuite() {
         return `PROCESSING withdrawal approved once (200), duplicate approve blocked (400), AuditLog count=1`;
       }
     );
+
+    // WS-07: Standalone AuditLog failure rolls back approveWithdrawal (preserving PROCESSING) & rejectWithdrawal refund
+    await runCase(
+      'WS-07',
+      'Roll back withdrawal status and standalone refund ledger/journal if AuditLog write fails during approve or reject',
+      async () => {
+        const uidApprove = `USR-WS07-A-${Date.now()}`;
+        await Wallet.create({ userId: uidApprove, ves: 4000, sves: 0, gems: 0, tokens: 0, spins: 0 });
+        const wdlApprove = await PayoutService.requestWithdrawal({
+          userId: uidApprove,
+          optionId: 'OPT-UPI-250',
+          payoutDetails: 'ws07a@upi'
+        });
+        await Withdrawal.updateOne(
+          { withdrawalId: wdlApprove.withdrawalId },
+          { $set: { status: 'PROCESSING' } }
+        );
+
+        const uidReject = `USR-WS07-R-${Date.now()}`;
+        await Wallet.create({ userId: uidReject, ves: 4000, sves: 0, gems: 0, tokens: 0, spins: 0 });
+        const wdlReject = await PayoutService.requestWithdrawal({
+          userId: uidReject,
+          optionId: 'OPT-UPI-250',
+          payoutDetails: 'ws07r@upi'
+        });
+
+        const origAuditCreate = AuditLog.create.bind(AuditLog);
+        AuditLog.create = (async () => {
+          throw new Error('Simulated AuditLog outage during review');
+        }) as typeof AuditLog.create;
+
+        try {
+          const approveFail = await fetch(`${baseUrl}/admin/withdrawals/${wdlApprove.withdrawalId}/approve`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+            body: JSON.stringify({ reviewNote: 'Should roll back to PROCESSING' })
+          });
+          assert(approveFail.status === 400, `Expected 400 on approve audit failure, got ${approveFail.status}`);
+
+          const rejectFail = await fetch(`${baseUrl}/admin/withdrawals/${wdlReject.withdrawalId}/reject`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+            body: JSON.stringify({ rejectionReason: 'Should roll back refund & status' })
+          });
+          assert(rejectFail.status === 400, `Expected 400 on reject audit failure, got ${rejectFail.status}`);
+        } finally {
+          AuditLog.create = origAuditCreate;
+        }
+
+        const wdlApproveAfter = await Withdrawal.findOne({ withdrawalId: wdlApprove.withdrawalId });
+        assert(
+          wdlApproveAfter?.status === 'PROCESSING' && !wdlApproveAfter.providerReferenceId,
+          `Failed approve must restore PROCESSING status without providerReferenceId, got ${wdlApproveAfter?.status}`
+        );
+
+        const wdlRejectAfter = await Withdrawal.findOne({ withdrawalId: wdlReject.withdrawalId });
+        const walletRejectAfter = await WalletService.getWallet(uidReject);
+        const refundCountAfter = await WalletTransaction.countDocuments({
+          userId: uidReject,
+          referenceId: wdlReject.withdrawalId,
+          source: 'REFUND'
+        });
+        assert(wdlRejectAfter?.status === 'PENDING', `Failed reject must restore PENDING, got ${wdlRejectAfter?.status}`);
+        assert(walletRejectAfter.ves === 1000, `Failed reject must reverse 3000 VE refund back to 1000, got ${walletRejectAfter.ves}`);
+        assert(refundCountAfter === 0, `Failed reject must delete REFUND tx, got ${refundCountAfter}`);
+
+        return 'Injected AuditLog failure restored PROCESSING on failed approve and reversed status + 3000 VE refund on failed reject';
+      }
+    );
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await closeDB();

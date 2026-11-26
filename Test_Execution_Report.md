@@ -2,7 +2,7 @@
 
 > **Historical Record & Superseding Baseline Notice:** This document preserves the original `2026-11-19T10:19:40Z` execution snapshot of `npm test` (`21 PASS, 0 FAIL, 2 NOT_TESTABLE`, before `Referral` / `TC-19`, security, KPI, and hardening suites were added). **Do not treat those `2026-11-19` counts as the current state.**  
 > **Current Verified State (see `/TEST_EVIDENCE_REPORT.md` & `/FINAL_PROJECT_AUDIT.md`):**
-> - **Automated Suites (Local/Container):** **`43 PASS · 0 FAIL · 1 NOT_TESTABLE`** (`npm test`: `22 PASS`, `TC-19` now **PASS**, `TC-23` remains `NOT_TESTABLE` inside container; `test:security`: `6 PASS`; `test:kpi`: `6 PASS`; `test:hardening`: `9 PASS` including `PH-09` production seed guard), plus TypeScript (`PASS`) and Vite build (`PASS`).
+> - **Automated Suites (Local/Container):** **`61 PASS · 0 FAIL · 1 NOT_TESTABLE`** (`npm test`: `22 PASS`, `TC-19` now **PASS**, `TC-23` remains `NOT_TESTABLE` inside container; `test:security`: `7 PASS`; `test:kpi`: `7 PASS`; `test:hardening`: `9 PASS` including `PH-09` production seed guard; `test:p0`: `12 PASS`; `test:replset`: `4 PASS` via isolated `MongoMemoryReplSet`), plus TypeScript (`PASS`) and Vite build (`PASS`).
 > - **External Render + MongoDB Atlas:** Render deployment succeeded with Atlas `healthy`, `connected=true`, `persistent=true`, existing Atlas demo data preserved, and `NODE_ENV=production` seeding guard deployed. All stored wallet rewards, payouts, withdrawals, and analytics remain **`SIMULATED_DEMO_DATA`**; real payment integrations and actual VELOOP production data remain **NOT IMPLEMENTED / NOT CONNECTED**.
 
 **Historical Execution Command:** `npm test` (`tsx test/runTests.ts`)  
