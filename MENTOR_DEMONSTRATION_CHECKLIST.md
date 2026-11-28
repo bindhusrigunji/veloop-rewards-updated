@@ -1,6 +1,10 @@
 # VELOOP Rewards — Mentor Demonstration & Verification Checklist
 
-Use this non-destructive checklist during live evaluation to verify the **5-minute core walkthrough**, **manual browser E2E flows**, **RBAC protection**, and **post-restart MongoDB Atlas persistence** without altering production/demo records or running unapproved migrations.
+Use this non-destructive checklist during live evaluation to verify the **5-minute core walkthrough**, **manual desktop & mobile responsive UI flows**, **RBAC protection**, **same-account logout/re-login persistence**, and **post-restart MongoDB Atlas persistence** without altering production/demo records or running unapproved migrations.
+
+- **GitHub Repository:** `https://github.com/bindhusrigunji/veloop-rewards-updated` (`main`, remote HEAD `3a83926`)
+- **Live Render URL:** `https://veloop-rewards-fpii.onrender.com/` (`GET /api/health` verified `2026-11-28T14:25:50Z`: `HTTP 200 healthy`, MongoDB Atlas `connected: true`, `persistent: true`, `supportsTransactions: true`)
+- **Verified Baseline:** `61 PASS · 0 FAIL · 1 NOT_TESTABLE (TC-23)` · **Scope:** `SIMULATED DEMO` (`SandboxPaymentProvider`; real payments/production feeds `NOT IMPLEMENTED`) · **Admin UI:** `WAITING FOR AUTHORIZED MENTOR ACCOUNT`
 
 ---
 
@@ -24,17 +28,18 @@ Use this non-destructive checklist during live evaluation to verify the **5-minu
 
 ---
 
-## Part 2 — Manual Browser E2E & Responsive UI Checklist
+## Part 2 — Manual Browser E2E & Mobile Responsive UI Checklist (`IMPLEMENTED BUT NEEDS MANUAL VERIFICATION`)
 
-*(Replaces container-untestable headless browser automation; verify in Chrome/Firefox desktop `1280px+` and mobile `375px` viewports with zero DevTools console errors.)*
+*(Replaces container-untestable headless browser automation; responsive Tailwind layouts and `md:hidden` mobile navigation drawer exist in source, and automated container checks remain `NOT TESTABLE`. Verify in Chrome/Firefox desktop `1280px+` and mobile `375px` viewports with zero DevTools console errors.)*
 
+- [ ] **Mobile Navigation & Responsive Layout (`375px`):** Open hamburger menu (`md:hidden` drawer in `Navbar.tsx`), verify single-column card stacking on `/wallet`, `/payout`, `/transactions`, and `/withdrawals`, and confirm zero clipped buttons or unintended horizontal page overflow.
 - [ ] `/login` (Production build): Email/password sign-in works; **1-Click Demo Login buttons are hidden/absent**; wrong password surfaces inline error alert without clearing cleanly or throwing `window.alert`.
 - [ ] `/register`: Weak password triggers 8+ mixed-case/digit inline validation; duplicate email returns `409` inline error; `?ref=VEL-...` query param pre-fills referral input.
 - [ ] `/wallet`: 5 currency cards render accurately; Daily Claim button disables on cooldown; Fortune Wheel modal opens/closes cleanly and updates balances live; inline `Wallet Sync Error` banner renders with working `Retry` button on simulated network offline.
 - [ ] `/payout`: All 4 payout families and `INR`/`USD`/`EUR` badges load dynamically; selecting invalid beneficiary input renders inline validation; simulated network error shows `Failed to Load Payout Catalog` + `Retry`.
 - [ ] `/transactions`: Currency/Type filters and pagination update cleanly; simulated network error displays `Failed to Load Transactions` + `Retry`.
 - [ ] `/withdrawals`: Filter tabs (`ALL`/`PENDING`/`APPROVED`/`REJECTED`), recipient formatting, `SANDBOX_SIMULATED` badge, and detail modal render cleanly without horizontal overflow on mobile.
-- [ ] `/admin` (**`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`** until mentor supplies admin credentials): Dashboard, Users & Wallets status moderation + credit/debit, Withdrawal Approve (`SBX-*`) / Reject (`REFUND`), Payout Tiers create + toggle active/inactive, Audit Trail filters, CSV export formula-safety check, and Analytics UTC presets.
+- [ ] `/admin` (**`WAITING FOR AUTHORIZED MENTOR ACCOUNT`** until mentor supplies admin credentials): Dashboard, Users & Wallets status moderation + credit/debit, Withdrawal Approve (`SBX-*`) / Reject (`REFUND`), Payout Tiers create + toggle active/inactive, Audit Trail filters, CSV export formula-safety check, and Analytics UTC presets.
 
 ---
 
@@ -53,6 +58,7 @@ Use this non-destructive checklist during live evaluation to verify the **5-minu
 2. **Authorized Render Service Restart:**
    - In the authorized Render Dashboard for `veloop-rewards-fpii`, click **Manual Restart** (`Restart latest deploy`).
    - Poll `GET /api/health` until `HTTP 200` (`"status": "healthy"`, `"connected": true`, `"persistent": true`).
-3. **Post-Restart Parity Verification:**
-   - Sign back into the **exact same designated test account**.
-   - Confirm `GET /api/wallet`, `GET /api/wallet/transactions`, and `GET /api/withdrawals` return **byte-identical balances, transaction IDs, and withdrawal statuses**, confirming persistent Atlas storage across process restarts without demo re-seeding.
+3. **Same-Account Logout/Re-Login & Post-Restart Parity Verification:**
+   - First verify same-account logout (`POST /api/auth/logout`, stale JWT rejected with `401`) and re-login return identical balances, transactions, and withdrawals (automated baseline verified at `2026-11-28T14:24:31Z` for `USR-1795875872572-EFF341`).
+   - Sign back into the **exact same designated test account** after Render restarts and confirm `GET /api/wallet`, `GET /api/wallet/transactions`, and `GET /api/withdrawals` return **byte-identical balances, transaction IDs, and withdrawal statuses** without demo re-seeding.
+   - Pending Company Approvals (`NEEDS BUSINESS CONFIRMATION`): referral VEs rules, 12 business KPIs, UTC vs. IST cutoff, USD FX rates, conflict precedence, legal privacy sign-off for any device fingerprinting, and Atlas `--apply` migration approval after backup.

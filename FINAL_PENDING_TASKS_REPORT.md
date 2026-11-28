@@ -1,15 +1,17 @@
 # VELOOP Rewards — Final Pending Tasks & Dependencies Report
 
-**Prepared Date (UTC):** `2026-11-28`  
-**Scope:** Exact technical, verification, business-rule, and commercial integration items remaining after full sandbox hardening (`61 PASS · 0 FAIL · 1 NOT_TESTABLE`).
+**Prepared Date (UTC):** `2026-11-28` (`14:26 UTC`)  
+**GitHub Repository:** `https://github.com/bindhusrigunji/veloop-rewards-updated` (`main`, remote HEAD `3a83926`)  
+**Live Render Deployment:** `https://veloop-rewards-fpii.onrender.com/` (`GET /api/health` verified `2026-11-28T14:25:50Z`: `HTTP 200 healthy`, MongoDB Atlas `connected: true`, `persistent: true`, `supportsTransactions: true`, existing `SIMULATED_DEMO_DATA` preserved)  
+**Scope:** Exact technical, verification, business-rule (`NEEDS BUSINESS CONFIRMATION`), and commercial integration (`NOT IMPLEMENTED`) items remaining after full sandbox hardening (`61 PASS · 0 FAIL · 1 NOT_TESTABLE`, `0` TS errors, `0` CVEs). Payments use **`SandboxPaymentProvider` (`SIMULATED DEMO`)** only; real payment gateways and production feeds remain disconnected.
 
 ---
 
-## 1. Blocked Pending Authorized Credentials (`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`)
+## 1. Waiting for Authorized Mentor Account (`WAITING FOR AUTHORIZED MENTOR ACCOUNT`)
 
 | Task | Current Verification State | Exact Unblock Requirement | Responsible Owner |
 | :--- | :--- | :--- | :--- |
-| **Manual Admin UI Browser Walkthrough** | All `/api/admin/*` routes, RBAC (`401`/`403`), filters, pagination, and error banners are verified in code & isolated API tests; manual UI login stays unexecuted because creating/promoting admin credentials is forbidden. | Mentor or VELOOP admin supplies an authorized non-production admin account to walk through Admin Dashboard, Users & Wallets, Audit Trail, Payout Tiers, and Analytics tabs on Render. | Mentor / Project Owner |
+| **Manual Admin UI Browser Walkthrough** | All `/api/admin/*` routes, RBAC (`401`/`403`), filters, pagination, and error banners are verified in code & isolated API tests; manual UI login stays unexecuted because creating/promoting admin credentials is forbidden. **`WAITING FOR AUTHORIZED MENTOR ACCOUNT`.** | Mentor or VELOOP admin supplies an authorized non-production admin account to walk through Admin Dashboard, Users & Wallets, Audit Trail, Payout Tiers, and Analytics tabs on Render. | Mentor / Project Owner |
 
 ---
 

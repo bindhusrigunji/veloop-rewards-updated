@@ -1,10 +1,13 @@
 # VELoop Rewards – Validation Report of All 46 KPIs
 
-**Inspection Basis:** Audited directly against existing Mongoose schemas (`User`, `Wallet`, `WalletTransaction`, `Withdrawal`, `PayoutOption`, `AuditLog`, `Referral`), API endpoints (`/api/wallet/*`, `/api/referrals/*`, `/api/admin/analytics`), and current seeded sandbox records.  
+**GitHub Repository:** `https://github.com/bindhusrigunji/veloop-rewards-updated` (`main`, remote HEAD `3a83926`)  
+**Live Render Deployment:** `https://veloop-rewards-fpii.onrender.com/` (`GET /api/health` verified `2026-11-28T14:25:50Z`: `HTTP 200 healthy`, MongoDB Atlas `connected: true`, `persistent: true`, `supportsTransactions: true`)  
+**Inspection Basis:** Audited directly against existing Mongoose schemas (`User`, `Wallet`, `WalletTransaction`, `JournalEntry`, `Withdrawal`, `PayoutOption`, `AuditLog`, `Referral`, `IdempotencyLock`), API endpoints (`/api/wallet/*`, `/api/referrals/*`, `/api/admin/analytics`), and verified test baseline (**`61 PASS · 0 FAIL · 1 NOT_TESTABLE`**, `0` TS errors, `0` CVEs).  
+**Scope & Pending Approvals:** All computed KPI outputs represent **`SIMULATED DEMO`** (`SIMULATED_DEMO_DATA`, `SandboxPaymentProvider`, `productionDataConnected: false`); mobile responsive UI checks remain `IMPLEMENTED BUT NEEDS MANUAL VERIFICATION`; live Admin Analytics UI walkthrough is **`WAITING FOR AUTHORIZED MENTOR ACCOUNT`**; real payment/telemetry feeds remain **`NOT IMPLEMENTED`**.  
 **Classification Key:**
-- **Validated**: Formula, source fields, and calculation logic verified cleanly against implemented codebase & tested endpoints.
-- **Needs Business Confirmation**: Calculable or partially backed by schema, but exact business rule (time window, eligibility threshold, currency FX rate, or exclusion criteria) requires explicit confirmation from VELOOP stakeholders.
-- **Not Testable**: Required source fields, external webhooks, or tables (e.g., `AdEvents`, `SessionLogs`, `PayoutGatewaySettlements`) do not exist in the current repository.
+- **Validated (`28`):** Formula, source fields, and calculation logic verified cleanly against implemented codebase & tested endpoints (`KPI-TEST-01`–`KPI-TEST-07`).
+- **Needs Business Confirmation (`12`):** Calculable or partially backed by schema, but exact business rule (time window, eligibility threshold, currency FX rate, or exclusion criteria) requires explicit confirmation from VELOOP stakeholders (`NEEDS BUSINESS CONFIRMATION`).
+- **Not Testable (`6`):** Required source fields, external webhooks, or tables (`AdRevenue`, `SessionLogs`, `TaskEvents`, `FeatureEvents`) do not exist in the current repository (`NOT IMPLEMENTED` / `NOT TESTABLE`).
 
 ---
 
@@ -553,9 +556,9 @@
   - `npm run test:p0` (`tsx test/p0ReliabilitySecurityTests.ts`): **`TOTAL: 12 | PASS: 12 | FAIL: 0`** (`P0-01`–`P0-12`).
   - `npm run test:replset` (`tsx test/replicaSetTransactionTests.ts`): **`TOTAL: 4 | PASS: 4 | FAIL: 0`** (`RS-01`–`RS-04`).
   - `npm run lint` (`tsc --noEmit`) & `npm run build` (`vite build`): both completed with exit code `0`.
-- **Hosted Deployment & Remaining Limitations:**
-  - Hosted Render + MongoDB Atlas connection is verified healthy (`connected: true`, `persistent: true`) preserving `SIMULATED_DEMO_DATA` with `NODE_ENV=production` auto-seeding disabled; however, all wallet, payout, withdrawal, and analytics metrics remain strictly **`SIMULATED_DEMO_DATA`**.
-  - Real payment integrations and actual VELOOP production data feeds (`SessionLogs`, `TaskEvents`, `FeatureEvents`, `AdRevenue`) remain **NOT IMPLEMENTED / NOT CONNECTED**.
+- **Hosted Deployment, Mobile/Admin UI & Remaining Limitations (`2026-11-28`):**
+  - Hosted Render (`https://veloop-rewards-fpii.onrender.com/`) + MongoDB Atlas `/api/health` verified `HTTP 200 healthy` (`2026-11-28T14:25:50Z`, `connected: true`, `persistent: true`, `supportsTransactions: true`) with `SIMULATED_DEMO_DATA` preserved and `NODE_ENV=production` auto-seeding disabled; all wallet, payout, withdrawal, and analytics metrics remain strictly **`SIMULATED DEMO`**.
+  - **Mobile & Admin UI Status:** Responsive dashboard grids & `md:hidden` mobile drawer exist in source (`IMPLEMENTED BUT NEEDS MANUAL VERIFICATION`); live Admin Analytics UI walkthrough stays **`WAITING FOR AUTHORIZED MENTOR ACCOUNT`**; external feeds (`SessionLogs`, `TaskEvents`, `FeatureEvents`, `AdRevenue`) and real payment gateways remain **`NOT IMPLEMENTED`**.
   - `GET /api/admin/analytics` loads collections into Node memory via `.lean()` rather than native MongoDB `$group` aggregation pipelines.
-  - `withdrawalStats.rejectedCount` / `rejectedVes` (`KPI-38`, `KPI-39`) continue to group `CANCELLED` alongside `REJECTED` pending stakeholder confirmation.
+  - `withdrawalStats.rejectedCount` / `rejectedVes` (`KPI-38`, `KPI-39`) continue to group `CANCELLED` alongside `REJECTED` pending stakeholder confirmation (`NEEDS BUSINESS CONFIRMATION`).
 

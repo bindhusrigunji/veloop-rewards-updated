@@ -2,10 +2,10 @@
 
 A full-stack MERN (MongoDB, Express.js, React 19, Node.js + TypeScript) fintech rewards wallet, double-entry ledger, sandbox payout disbursement workflow, referral attribution engine, and administrative analytics platform.
 
-> **Environment & Data Classification Notice (`SIMULATED_DEMO_DATA`):**
-> - **Hosted Render + MongoDB Atlas:** Render deployment is verified **healthy** with MongoDB Atlas (`connected: true`, `persistent: true`), existing Atlas demo records preserved, and the **`NODE_ENV=production` automatic demo-seeding guard** (`seedIfAllowed` / `seedInitialData`) deployed so demo data is never auto-seeded into production.
-> - **Local / Container Sandbox:** When external Atlas credentials are unavailable or not IP-whitelisted inside local/container test runners, the backend falls back in non-production (`NODE_ENV !== 'production'`) to embedded `MongoMemoryServer` (`persistent: false`, `SIMULATED_SANDBOX_FALLBACK`).
-> - **Simulation Boundary:** All wallet rewards, payouts, withdrawals, and analytics are strictly **`SIMULATED_DEMO_DATA`**. **Real payment integrations and actual VELOOP production data remain NOT IMPLEMENTED / NOT CONNECTED.**
+> **Environment, Verification & Data Classification Notice (`SIMULATED DEMO`):**
+> - **GitHub & Live Hosted Deployment:** Source target [`https://github.com/bindhusrigunji/veloop-rewards-updated`](https://github.com/bindhusrigunji/veloop-rewards-updated) (`main`, remote HEAD `3a83926`); live Render service [`https://veloop-rewards-fpii.onrender.com/`](https://veloop-rewards-fpii.onrender.com/) verified `HTTP 200 healthy` (`2026-11-28T14:25:50Z`) with MongoDB Atlas (`connected: true`, `persistent: true`, `supportsTransactions: true`), existing Atlas demo records preserved, and the **`NODE_ENV=production` automatic demo-seeding guard** (`seedIfAllowed` / `seedInitialData`) active.
+> - **Verified Baseline & UI Status:** `61 PASS · 0 FAIL · 1 NOT_TESTABLE` (`TC-23` inside container), `0` TS errors, `0` audit CVEs. Mobile responsive navigation (`md:hidden` drawer in `Navbar.tsx`) and fluid grids are **`IMPLEMENTED BUT NEEDS MANUAL VERIFICATION`**, and live Admin UI manual walkthrough is **`WAITING FOR AUTHORIZED MENTOR ACCOUNT`**.
+> - **Simulation & Production Boundaries:** Payments execute strictly via `SandboxPaymentProvider` (`SIMULATED DEMO`, zero real money), referral VEs rules + `12` KPIs + `--apply` migration need **`NEEDS BUSINESS CONFIRMATION`**, and real payment gateways plus upstream S2S telemetry feeds (`AdRevenue`, `SessionLogs`) remain **`NOT IMPLEMENTED`**.
 
 ---
 
@@ -128,13 +128,21 @@ The hosted Render deployment connects to **MongoDB Atlas** with existing Atlas `
 
 | Deliverable | Description |
 | :--- | :--- |
+| `FINAL_INTERNSHIP_SUBMISSION_REPORT.md` | **Primary Final Internship Submission Report** (9 mentor areas, `61 PASS` tests, security, KPIs, persistence, approvals & readiness) |
+| `FINAL_PROJECT_AUDIT.md` | Complete technical, security, KPI (`46`), and mentor-classification audit report |
+| `FINAL_TEST_AND_SECURITY_EVIDENCE.md` | Final consolidated test suite (`61 PASS / 0 FAIL / 1 NOT_TESTABLE`), security & logout/re-login persistence summary |
+| `FINAL_KPI_VALIDATION_REPORT.md` | Final summary of all 46 KPIs (`28 Validated / 12 Needs Business Confirmation / 6 Not Testable`) |
+| `FINAL_DATABASE_AND_ER_DESIGN.md` | Final MongoDB Atlas/Mongoose schema, 9-collection ER matrix & legacy migration summary |
+| `FINAL_PRODUCTION_ROADMAP.md` | Final phased roadmap from `SIMULATED DEMO` sandbox to live commercial VELOOP integration |
+| `FINAL_PENDING_APPROVALS.md` | Consolidated company approvals (`NEEDS BUSINESS CONFIRMATION`) & **`WAITING FOR AUTHORIZED MENTOR ACCOUNT`** list |
+| `FINAL_MENTOR_DEMONSTRATION_GUIDE.md` | Concise 5-minute mentor walkthrough, mobile responsive manual checklist & non-destructive Atlas restart procedure |
+| `FINAL_PROJECT_README.md` | Final submission navigation hub linking code modules, APIs, test commands & deliverables |
 | `README.md` | Project overview, setup instructions, architecture, migration runbook, and deliverables index |
-| `FINAL_PRE_SUBMISSION_REPORT.md` | Consolidated master pre-submission report (test logs, workflow evidence, data separation & Phase-8 readiness tags) |
-| `FINAL_PENDING_TASKS_REPORT.md` | Exact remaining pending/blocked items grouped by mentor/company approvals and external integrations |
-| `MENTOR_DEMONSTRATION_CHECKLIST.md` | Live 5-minute mentor walkthrough, browser E2E checklist, and safe Atlas/Render restart-persistence steps |
-| `FINAL_PROJECT_AUDIT.md` | Comprehensive audit of features, test suites (`61 PASS`), DB/Render status, risks, KPIs & readiness |
+| `FINAL_PRE_SUBMISSION_REPORT.md` | Master pre-submission verification report (timestamped test logs, data separation & statuses) |
+| `FINAL_PENDING_TASKS_REPORT.md` | Remaining pending/blocked items grouped by mentor credentials, business confirmation & integrations |
+| `MENTOR_DEMONSTRATION_CHECKLIST.md` | Live 5-minute walkthrough, manual browser E2E/mobile checklist & non-destructive persistence steps |
 | `Wallet_Withdrawal_Security.md` | Security audit of wallet/journal integrity, withdrawal state transitions, and hardening controls |
-| `TEST_EVIDENCE_REPORT.md` | Genuine automated test execution evidence (`61 PASS, 0 FAIL, 1 NOT_TESTABLE`) and build/lint results |
+| `TEST_EVIDENCE_REPORT.md` | Genuine automated test execution evidence (`61 PASS, 0 FAIL, 1 NOT_TESTABLE`), health probe & practical transcript |
 | `Test_Execution_Report.md` | Historical `2026-11-19` `npm test` snapshot preserved with superseding status notice |
 | `Test_cases.md` | 23-case core test specification (`TC-01`–`TC-23`) |
 | `Database_design.md` | MongoDB schemas (`9` collections), indexes, seeding guard, migration script, and conflict strategy |

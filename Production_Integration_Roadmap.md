@@ -1,6 +1,6 @@
 # VELoop Rewards – Production Integration Roadmap
 
-> **Readiness Disclaimer:** On hosted Render (`https://veloop-rewards-fpii.onrender.com/`), the application is connected to **MongoDB Atlas** (`healthy`, `connected: true`, `persistent: true`) with existing **`SIMULATED_DEMO_DATA`** preserved and the **`NODE_ENV=production` automatic demo-seeding guard** deployed; local/container test runners without Atlas IP access fall back to embedded `MongoMemoryServer` (`persistent: false`, `SIMULATED_SANDBOX_FALLBACK`). All current wallet rewards, payouts, withdrawals, and analytics are strictly **`SIMULATED_DEMO_DATA`**, and **real payment integrations and actual VELOOP production data remain NOT IMPLEMENTED / NOT CONNECTED (`productionDataConnected: false`)**.
+> **Readiness Disclaimer:** On hosted Render (`https://veloop-rewards-fpii.onrender.com/`, repo `https://github.com/bindhusrigunji/veloop-rewards-updated`), `GET /api/health` (`2026-11-28T14:25:50Z`) verifies **MongoDB Atlas** (`HTTP 200 healthy`, `connected: true`, `persistent: true`, `supportsTransactions: true`) with **`SIMULATED_DEMO_DATA`** preserved and the **`NODE_ENV=production` automatic demo-seeding guard** active; automated backend suites verify **`61 PASS · 0 FAIL · 1 NOT_TESTABLE`** (`TC-23` inside container). Payments run solely via **`SandboxPaymentProvider` (`SIMULATED DEMO`)**, mobile responsive UI stays **`IMPLEMENTED BUT NEEDS MANUAL VERIFICATION`**, Admin UI walkthrough stays **`WAITING FOR AUTHORIZED MENTOR ACCOUNT`**, and real payment gateways plus production feeds remain **`NOT IMPLEMENTED`**.
 
 ---
 
@@ -150,37 +150,36 @@
 
 ---
 
-## Current Project Readiness, Status Matrix & Dependencies
+### Final Readiness & Capability Classification Matrix
 
-### Phase-8 Capability Classification Matrix
-
-| Capability / Component | Phase-8 Status | Exact Boundary & Evidence |
+| Capability / Component | Audit Classification | Exact Boundary & Evidence |
 | :--- | :---: | :--- |
-| **Core Express API, 9 Mongoose Models & RBAC Auth** | **`IMPLEMENTED_AND_VERIFIED`** | Multi-currency `Wallet`, `WalletTransaction`, balanced `JournalEntry`, `runInTransaction()`, JWT `tokenVersion` revocation, `423` lockout, `requireAdmin`, `rateLimiter`, NoSQL/CSV guards, `encodeURIComponent`, inline UI retry/error boundaries, `migrate:atlas`, and `/api/health`. |
-| **Client Production Demo-Login Exclusion (`P0-06`)** | **`IMPLEMENTED_AND_VERIFIED`** | `/vite.config.ts` forces production dead-code elimination on `npm run build`; `POST /api/auth/demo-login` stays disabled in `NODE_ENV=production` & `ALLOW_DEMO_LOGIN=false`. |
-| **Hosted Render + Atlas Restart Persistence & Manual Admin UI** | **`IMPLEMENTED_BUT_MANUAL_VERIFICATION_PENDING`** / **`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`** | Prior Render + Atlas runtime verified healthy (`connected=true`); post-edit Render restart parity check awaits deploy & dashboard check; manual Admin UI walkthrough awaits mentor-authorized admin credentials (`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`); container Browser E2E is `NOT_TESTABLE`. |
-| **Wallet Rewards, Daily Claim, Wheel, Analytics & Sandbox Payouts** | **`SIMULATED_DEMO_ONLY`** | Seeded demo accounts/ledgers (`SIMULATED_DEMO_DATA`), randomized wheel rewards, `SandboxPaymentProvider` (`SBX-*` refs), and `28 Validated` KPIs over demo data (`productionDataConnected: false`) transfer zero real money. |
-| **Referral Reward Payouts, `12` Business KPIs & Conflict Precedence** | **`BLOCKED_PENDING_COMPANY_APPROVAL`** | Referral attribution & anti-abuse locks run at `0 VEs` (`PENDING_BUSINESS_RULE`); requires VELOOP sign-off on `12` KPI definitions (`KPI-02, 05, 09, 16, 17, 20, 21, 26, 32, 39, 40, 41`), UTC vs. IST cutoff, FX rates, referral payout rules, migration apply approval, and legal privacy approval for any device fingerprinting. |
-| **Live Payment Rails, Settlement/DLQ & Production Event Telemetry** | **`NOT_IMPLEMENTED`** | No RazorpayX, Cashfree, PayPal Payouts, or gift-voucher provider credentials, signed settlement/reversal webhooks, async DLQ workers, `SessionLogs`/`AdRevenue`/`TaskEvents`/`FeatureEvents` pipelines, `dataOrigin` partitioning, or Redis distributed rate limiting exist (`6` external KPIs `NOT_TESTABLE`). |
+| **Core Express API, 9 Mongoose Models & RBAC Auth** | **`IMPLEMENTED AND VERIFIED`** | Multi-currency `Wallet`, `WalletTransaction`, balanced `JournalEntry`, `runInTransaction()`, JWT `tokenVersion` revocation, `423` lockout, `requireAdmin`, `rateLimiter`, NoSQL/CSV guards, `encodeURIComponent`, inline UI retry/error boundaries, `migrate:atlas`, and `/api/health`. |
+| **Client Production Demo-Login Exclusion (`P0-06`)** | **`IMPLEMENTED AND VERIFIED`** | `/vite.config.ts` forces production dead-code elimination on `npm run build`; `POST /api/auth/demo-login` stays disabled in `NODE_ENV=production` & `ALLOW_DEMO_LOGIN=false`. |
+| **Render Restart Parity & Mobile Responsive UI (`375px`)** | **`IMPLEMENTED BUT NEEDS MANUAL VERIFICATION`** | Render `/api/health` returns `HTTP 200 healthy` (`connected=true`, `supportsTransactions=true`); responsive Tailwind grids & mobile drawer exist in `Navbar.tsx`; manual mobile check & post-push Render restart parity run remain manual (`WAITING FOR AUTHORIZED MENTOR ACCOUNT` for Admin UI walkthrough; container E2E `NOT TESTABLE`). |
+| **Wallet Rewards, Daily Claim, Wheel, Analytics & Sandbox Payouts** | **`SIMULATED DEMO`** | Seeded demo accounts/ledgers (`SIMULATED_DEMO_DATA`), randomized wheel rewards, `SandboxPaymentProvider` (`SBX-*` refs), and `28 Validated` KPIs over demo data (`productionDataConnected: false`) transfer zero real money. |
+| **Referral Reward Payouts, `12` Business KPIs & Conflict Precedence** | **`NEEDS BUSINESS CONFIRMATION`** | Referral attribution & anti-abuse locks run at `0 VEs` (`PENDING_BUSINESS_RULE`); requires VELOOP sign-off on `12` KPI definitions (`KPI-02, 05, 09, 16, 17, 20, 21, 26, 32, 39, 40, 41`), UTC vs. IST cutoff, FX rates, referral payout rules, migration apply approval, and legal privacy approval for any device fingerprinting. |
+| **Live Payment Rails, Settlement/DLQ & Production Event Telemetry** | **`NOT IMPLEMENTED`** | No RazorpayX, Cashfree, PayPal Payouts, or gift-voucher provider credentials, signed settlement/reversal webhooks, async DLQ workers, `SessionLogs`/`AdRevenue`/`TaskEvents`/`FeatureEvents` pipelines, `dataOrigin` partitioning, or Redis distributed rate limiting exist (`6` external KPIs `NOT TESTABLE`). |
 
 ### Mentor Submission Checklist
 
-- [x] Core user flows (registration, login, wallet, daily claim, Fortune Wheel, payouts, transactions, withdrawals, API docs) implemented and functional in sandbox mode.
+- [x] Core user flows (registration, login, wallet, daily claim, Fortune Wheel, payouts, transactions, withdrawals, API docs) implemented and functional in sandbox mode (`61 PASS · 0 FAIL · 1 NOT_TESTABLE`).
 - [x] Double-entry `JournalEntry` accounting, `ClientSession` replica-set transactions, standalone `IdempotencyLock`, and withdrawal state-machine rollback parity implemented.
 - [x] Production `dist/` bundle stripped of dev demo credentials and `/auth/demo-login`; `NODE_ENV=production` auto-seeding guard active on Atlas.
-- [x] Hosted Render deployment + MongoDB Atlas persistence verified healthy (`SIMULATED_DEMO_DATA` preserved, `productionDataConnected: false`).
-- [x] All `11` root `.md` deliverables synchronized with isolated test suites (`61 PASS · 0 FAIL · 1 NOT_TESTABLE`).
-- [ ] **Manual Admin UI Browser Verification:** **`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`** — requires mentor-supplied authorized admin test credentials (no admin account was created or promoted).
+- [x] Hosted Render deployment + MongoDB Atlas persistence verified healthy (`2026-11-28T14:25:50Z`, `SIMULATED_DEMO_DATA` preserved, `productionDataConnected: false`).
+- [x] Responsive UI layouts & mobile drawer implemented (`IMPLEMENTED BUT NEEDS MANUAL VERIFICATION` on mobile `375px` viewport).
+- [x] Baseline docs + final `FINAL_*.md` deliverables synchronized (`README.md` §4).
+- [ ] **Manual Admin UI Browser Verification:** **`WAITING FOR AUTHORIZED MENTOR ACCOUNT`** — requires mentor-supplied authorized admin test credentials (no admin account was created or promoted).
 - [ ] **Remote GitHub Sync & Migration Apply Approval:** Release pending mentor review before committing/pushing updated local files and running `npm run migrate:atlas -- --apply --confirm-atlas-migration` after an Atlas backup.
 
 ### Company-Side Dependencies (Required for Live Production Cutover)
 
-1. **Authorized Test & Role Accounts:** Company/mentor-issued admin test credentials (`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`) and Core Auth / SSO integration specification.
-2. **Written Business Rule Sign-Offs (`PENDING_BUSINESS_APPROVAL`):**
+1. **Authorized Test & Role Accounts:** Company/mentor-issued admin test credentials (`WAITING FOR AUTHORIZED MENTOR ACCOUNT`) and Core Auth / SSO integration specification.
+2. **Written Business Rule Sign-Offs (`NEEDS BUSINESS CONFIRMATION`):**
    - `12` KPI formulas (`KPI-02, 05, 09, 16, 17, 20, 21, 26, 32, 39, 40, 41`), canonical daily timezone (`UTC` vs `IST`), and multi-currency USD FX conversion rates.
    - Referral reward VEs amounts, eligibility triggers, and clawback windows (`rewardRuleStatus: 'PENDING_BUSINESS_RULE'`).
    - Authoritative source precedence for identity conflicts (`Auth Provider` vs. `Rewards Core`) and legal/privacy sign-off prior to any device fingerprinting.
-3. **External Credentials & Production Telemetry (`NOT CONNECTED`):**
+3. **External Credentials & Production Telemetry (`NOT IMPLEMENTED`):**
    - Live payment gateway merchant keys & HMAC webhook secrets (RazorpayX/Cashfree IMPS/UPI, PayPal Payouts, voucher APIs).
    - Ad Mediation S2S `AdRevenue` postback feeds and `SessionLogs` / `TaskEvents` / `FeatureEvents` pipelines.
    - Dedicated production MongoDB Atlas M10+ cluster (VPC peering + PITR backups), CI/CD static IP allowlist (`TC-23`), and Redis cluster for distributed rate limiting.
