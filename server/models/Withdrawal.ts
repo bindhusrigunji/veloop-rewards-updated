@@ -13,7 +13,7 @@ export interface IWithdrawal extends Document {
   method: string;
   optionId: string;
   currency: string;
-  payoutCurrency: 'INR' | 'USD' | string;
+  payoutCurrency: 'INR' | 'USD' | 'EUR' | string;
   currencyAmount: number;
   payoutAmount: number;
   payoutDetails: Record<string, any>;

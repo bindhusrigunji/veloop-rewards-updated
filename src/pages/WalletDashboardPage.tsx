@@ -37,11 +37,13 @@ export const WalletDashboardPage: React.FC<WalletDashboardPageProps> = ({ onNavi
   const [copiedCode, setCopiedCode] = useState(false);
   const [isSendingInvite, setIsSendingInvite] = useState(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [dashboardLoadError, setDashboardLoadError] = useState<string | null>(null);
   const [isClaiming, setIsClaiming] = useState<boolean>(false);
   const [claimFeedback, setClaimFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const loadDashboardData = async () => {
     setIsLoading(true);
+    setDashboardLoadError(null);
     try {
       const [sumRes, txRes, refRes] = await Promise.all([
         api.getWalletSummary(),
@@ -52,7 +54,7 @@ export const WalletDashboardPage: React.FC<WalletDashboardPageProps> = ({ onNavi
       if (txRes.success) setRecentTransactions(txRes.data);
       if (refRes?.success) setReferralData(refRes);
     } catch (err: any) {
-      console.log('Error loading dashboard data:', err.message);
+      setDashboardLoadError(err?.message || 'Unable to sync wallet summary and ledger activity.');
     } finally {
       setIsLoading(false);
     }
@@ -185,6 +187,29 @@ export const WalletDashboardPage: React.FC<WalletDashboardPageProps> = ({ onNavi
           </div>
         )}
       </div>
+
+      {/* Dashboard Load Error Banner */}
+      {dashboardLoadError && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+            <span>
+              <strong>Wallet Sync Error:</strong> {dashboardLoadError}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              refreshWallet();
+              loadDashboardData();
+            }}
+            disabled={isLoading}
+            className="px-3 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Atlas Whitelist Notice (if running on fallback embedded engine) */}
       {dbStatus?.mode === 'embedded' && dbStatus.whitelistNotice && (

@@ -874,7 +874,27 @@ async function runP0Suite() {
           'Filtered/paginated audit logs query failed'
         );
 
-        return 'CSV formulas escaped cleanly (negative numbers preserved); admin all-option view & filtered audit-log pagination verified';
+        const apiSrc = fs.readFileSync(path.resolve('src/services/api.ts'), 'utf8');
+        for (const callPattern of [
+          '/withdrawals/${encodeURIComponent(id)}',
+          '/admin/withdrawals/${encodeURIComponent(id)}/approve',
+          '/admin/withdrawals/${encodeURIComponent(id)}/reject',
+          '/admin/payout-options/${encodeURIComponent(id)}'
+        ]) {
+          assert(apiSrc.includes(callPattern), `api.ts missing URL encoding for ${callPattern}`);
+        }
+
+        const txPageSrc = fs.readFileSync(path.resolve('src/pages/TransactionHistoryPage.tsx'), 'utf8');
+        const payoutPageSrc = fs.readFileSync(path.resolve('src/pages/PayoutPage.tsx'), 'utf8');
+        const walletPageSrc = fs.readFileSync(path.resolve('src/pages/WalletDashboardPage.tsx'), 'utf8');
+        assert(
+          txPageSrc.includes('Failed to Load Transactions') &&
+            payoutPageSrc.includes('Failed to Load Payout Catalog') &&
+            walletPageSrc.includes('Wallet Sync Error'),
+          'Frontend data pages must render inline error & retry alerts instead of failing silently'
+        );
+
+        return 'CSV formulas escaped cleanly (negative numbers preserved); admin all-option view, URL encoding & inline UI error states verified';
       }
     );
 

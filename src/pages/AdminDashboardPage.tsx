@@ -87,11 +87,14 @@ export const AdminDashboardPage: React.FC = () => {
   const [auditSearch, setAuditSearch] = useState<string>('');
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [adminLoadError, setAdminLoadError] = useState<string | null>(null);
+  const [pendingQueueCount, setPendingQueueCount] = useState<number | null>(null);
   const [withdrawalFeedback, setWithdrawalFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [optionFeedback, setOptionFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const loadAllAdminData = async () => {
     setIsLoading(true);
+    setAdminLoadError(null);
     try {
       const [wRes, uRes, pRes, aRes] = await Promise.all([
         api.adminGetWithdrawals(withdrawalFilter),
@@ -104,7 +107,14 @@ export const AdminDashboardPage: React.FC = () => {
           search: auditSearch.trim() || undefined
         })
       ]);
-      if (wRes.success) setWithdrawals(wRes.withdrawals);
+      if (wRes.success) {
+        setWithdrawals(wRes.withdrawals);
+        if (withdrawalFilter === 'PENDING' || withdrawalFilter === 'ALL') {
+          setPendingQueueCount(
+            wRes.withdrawals.filter((w) => w.status === 'PENDING' || w.status === 'PROCESSING').length
+          );
+        }
+      }
       if (uRes.success) setUsersList(uRes.users);
       if (pRes.success) setPayoutOptions(pRes.options);
       if (aRes.success) {
@@ -113,7 +123,7 @@ export const AdminDashboardPage: React.FC = () => {
         setAuditTotalPages(aRes.pagination?.totalPages ?? 1);
       }
     } catch (err: any) {
-      console.log('Admin data load error:', err.message);
+      setAdminLoadError(err?.message || 'Unable to load administrative records. Please retry.');
     } finally {
       setIsLoading(false);
     }
@@ -480,7 +490,10 @@ export const AdminDashboardPage: React.FC = () => {
           }`}
         >
           <Clock className="w-3.5 h-3.5 text-[#F4C542]" />
-          <span>Withdrawals Review ({withdrawals.filter(w => w.status === 'PENDING' || w.status === 'PROCESSING').length})</span>
+          <span>
+            Withdrawals Review
+            {pendingQueueCount !== null ? ` (${pendingQueueCount})` : ''}
+          </span>
         </button>
 
         <button
@@ -531,6 +544,25 @@ export const AdminDashboardPage: React.FC = () => {
           <span>Audit Trail</span>
         </button>
       </div>
+
+      {adminLoadError && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+            <span>
+              <strong>Admin Sync Error:</strong> {adminLoadError}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={loadAllAdminData}
+            disabled={isLoading}
+            className="px-3 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Tab 0: Interactive Analytics & KPIs */}
       {activeTab === 'analytics' && <AdminAnalyticsTab />}

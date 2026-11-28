@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api, WalletTransaction } from '../services/api';
-import { History, Filter, ArrowUpRight, ArrowDownLeft, RefreshCw, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { History, Filter, ArrowUpRight, ArrowDownLeft, RefreshCw, ChevronLeft, ChevronRight, Search, AlertCircle } from 'lucide-react';
 
 export const TransactionHistoryPage: React.FC = () => {
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
@@ -11,9 +11,11 @@ export const TransactionHistoryPage: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [sourceFilter, setSourceFilter] = useState<string>('ALL');
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const fetchTransactions = async () => {
     setIsLoading(true);
+    setErrorMsg(null);
     try {
       const res = await api.getTransactions({
         page,
@@ -26,9 +28,12 @@ export const TransactionHistoryPage: React.FC = () => {
         setTransactions(res.data);
         setTotalPages(res.pagination.totalPages || 1);
         setTotalCount(res.pagination.total || 0);
+      } else {
+        setTransactions([]);
       }
     } catch (err: any) {
-      console.log('Error fetching transactions:', err.message);
+      setTransactions([]);
+      setErrorMsg(err?.message || 'Unable to load transaction ledger records. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -138,6 +143,21 @@ export const TransactionHistoryPage: React.FC = () => {
           <div className="p-12 text-center text-slate-500 text-xs">
             <div className="w-6 h-6 border-2 border-[#800020] border-t-transparent rounded-full animate-spin mx-auto mb-2" />
             Loading transaction records...
+          </div>
+        ) : errorMsg ? (
+          <div className="p-8 text-center text-rose-800 space-y-3">
+            <AlertCircle className="w-8 h-8 mx-auto text-rose-600" />
+            <div className="space-y-1">
+              <h3 className="font-bold text-sm text-rose-900">Failed to Load Transactions</h3>
+              <p className="text-xs text-rose-700">{errorMsg}</p>
+            </div>
+            <button
+              onClick={fetchTransactions}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#172554] hover:bg-blue-900 text-white text-xs font-bold cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
           </div>
         ) : transactions.length === 0 ? (
           <div className="p-12 text-center text-slate-400 text-xs">

@@ -265,7 +265,7 @@
     - **Date Range & Filters:** `startDate`–`endDate` on `requestedAt`.
     - **Simulated Demo Sample:** `0` matching (`WTH-HIST-001` is `APPROVED`) = **`0` requests / `0 VEs`**.
     - **Implementation & Testability:** **Implemented & Testable** (`withdrawalStats.pendingCount`, `withdrawalStats.pendingVes`).
-    - **Validation & Limitations:** Admin analytics includes `PROCESSING`, whereas user-facing `GET /api/wallet/summary` checks `status: 'PENDING'` only.
+    - **Validation & Limitations:** Both admin analytics and user-facing `GET /api/wallet/summary` consistently aggregate `PENDING` and `PROCESSING` statuses (`P0-04` verified).
 
 15. **KPI-37 — Approved Withdrawals Count & VEs**
     - **Definition:** Count and reserved `ves` total of approved payouts.
@@ -310,7 +310,7 @@
     - **Date Range & Filters:** Inherits `txQuery`.
     - **Simulated Demo Sample:** `{ 'USR-DEMO-001' }` = **`1` unique referrer**.
     - **Implementation & Testability:** **Implemented & Testable** (`referralPerformance.uniqueReferrersCount`).
-    - **Validation & Limitations:** Measures *rewarded referrers* only; cannot measure zero-conversion referrers without a `Referral` model.
+    - **Validation & Limitations:** Measures *rewarded referrers* only; overall invite-to-signup funnel conversion (including zero-payout / pending-rule invites) is tracked separately via the `Referral` collection (`KPI-45`).
 
 ---
 

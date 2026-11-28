@@ -26,6 +26,8 @@ export const PayoutPage: React.FC<PayoutPageProps> = ({ onNavigate }) => {
   const [selectedMethod, setSelectedMethod] = useState<string>('ALL');
   const [selectedOption, setSelectedOption] = useState<PayoutOption | null>(null);
   const [payoutDetails, setPayoutDetails] = useState<string>('');
+  const [isLoadingOptions, setIsLoadingOptions] = useState<boolean>(true);
+  const [loadOptionsError, setLoadOptionsError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successWithdrawal, setSuccessWithdrawal] = useState<WithdrawalRecord | null>(null);
@@ -35,13 +37,20 @@ export const PayoutPage: React.FC<PayoutPageProps> = ({ onNavigate }) => {
   }, []);
 
   const loadOptions = async () => {
+    setIsLoadingOptions(true);
+    setLoadOptionsError(null);
     try {
       const res = await api.getPayoutOptions();
       if (res.success) {
         setOptions(res.options);
+      } else {
+        setOptions([]);
       }
     } catch (err: any) {
-      console.log('Error loading payout options:', err.message);
+      setOptions([]);
+      setLoadOptionsError(err?.message || 'Unable to load payout options. Please try again.');
+    } finally {
+      setIsLoadingOptions(false);
     }
   };
 
@@ -178,8 +187,33 @@ export const PayoutPage: React.FC<PayoutPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* Payout Options Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredOptions.map((opt) => {
+      {isLoadingOptions ? (
+        <div className="p-12 text-center bg-white rounded-2xl border border-slate-200 text-slate-500 text-xs">
+          <div className="w-6 h-6 border-2 border-[#800020] border-t-transparent rounded-full animate-spin mx-auto mb-2" />
+          Loading payout catalog...
+        </div>
+      ) : loadOptionsError ? (
+        <div className="p-8 text-center bg-white rounded-2xl border border-rose-200 text-rose-800 space-y-3">
+          <AlertCircle className="w-8 h-8 mx-auto text-rose-600" />
+          <div className="space-y-1">
+            <h3 className="font-bold text-sm text-rose-900">Failed to Load Payout Catalog</h3>
+            <p className="text-xs text-rose-700">{loadOptionsError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={loadOptions}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#172554] hover:bg-blue-900 text-white text-xs font-bold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      ) : filteredOptions.length === 0 ? (
+        <div className="p-10 text-center bg-white rounded-2xl border border-slate-200 text-slate-500 text-xs">
+          No active payout options available for the selected method filter.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredOptions.map((opt) => {
           const isEligible = userVes >= opt.requiredAmount;
           const needed = opt.requiredAmount - userVes;
 
@@ -259,7 +293,8 @@ export const PayoutPage: React.FC<PayoutPageProps> = ({ onNavigate }) => {
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* Redemption / Withdrawal Modal Form */}
       {selectedOption && (

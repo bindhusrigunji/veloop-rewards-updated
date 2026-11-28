@@ -62,6 +62,19 @@ export const ApiDocsPage: React.FC = () => {
           path: '/api/auth/me',
           auth: 'Bearer JWT',
           description: 'Validates current JWT token and returns authenticated user profile.'
+        },
+        {
+          method: 'POST',
+          path: '/api/auth/logout',
+          auth: 'Bearer JWT',
+          description: 'Increments tokenVersion to revoke the active JWT session across devices and logs USER_LOGOUT to AuditLog.'
+        },
+        {
+          method: 'POST',
+          path: '/api/auth/change-password',
+          auth: 'Bearer JWT',
+          description: 'Verifies current password, enforces 8+ mixed-case/digit strength policy, updates bcrypt hash, and increments tokenVersion.',
+          body: { currentPassword: '<current-password>', newPassword: '<new-strong-password>' }
         }
       ]
     },
@@ -167,6 +180,13 @@ export const ApiDocsPage: React.FC = () => {
           description: 'Lists all registered users alongside their 5-currency wallet balances and referral metadata.'
         },
         {
+          method: 'PATCH',
+          path: '/api/admin/users/:id/status',
+          auth: 'Admin JWT',
+          description: 'Updates user accountStatus (active | suspended | locked) and revokes active JWTs via tokenVersion increment on non-active status.',
+          body: { accountStatus: 'suspended', reason: 'Manual moderation review' }
+        },
+        {
           method: 'GET',
           path: '/api/admin/withdrawals?status=PENDING',
           auth: 'Admin JWT',
@@ -198,6 +218,12 @@ export const ApiDocsPage: React.FC = () => {
           auth: 'Admin JWT',
           description: 'Executes atomic admin balance debit with $gte balance protection and audit logging.',
           body: { targetUserId: 'USR-DEMO-001', currency: 'ves', amount: 250, reason: 'Adjustment reversal' }
+        },
+        {
+          method: 'GET',
+          path: '/api/admin/payout-options',
+          auth: 'Admin JWT',
+          description: 'Returns all payout tier options (active and inactive) for administrative catalog configuration.'
         },
         {
           method: 'POST',

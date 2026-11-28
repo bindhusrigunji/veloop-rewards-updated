@@ -63,12 +63,13 @@ Direct inspection of `/server/` and `/src/` confirms the following end-to-end ca
 | **`npm run test:replset`** (`tsx test/replicaSetTransactionTests.ts`) | Isolated replica-set `ClientSession` tx suite | **4 PASS · 0 FAIL** | `RS-01`–`RS-04` PASS (`MongoMemoryReplSet` ACID commit, `AuditLog`/`JournalEntry` abort, concurrent duplicate `11000` tx recovery, and failed signup abort) |
 | **TypeScript, Client Build & Audit** | `npm run lint`, `npm run build`, `bun audit` | **PASS (0 errors, 0 CVEs)** | `0` TS errors, clean Vite production bundle (`0` embedded demo credentials), and `0` dependency vulnerabilities |
 | **Live Render + Atlas Check** | Hosted Render service (`https://veloop-rewards-fpii.onrender.com/`) | **Verified Externally** | Production deployment succeeded; MongoDB Atlas connection healthy (`connected: true`, `persistent: true`); existing `SIMULATED_DEMO_DATA` preserved |
+| **Manual Admin UI Verification** | Admin Dashboard, Users & Wallets, Audit Trail, Analytics | **`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`** | Code-audited and API-verified via isolated tests; live manual admin browser sign-in blocked because no mentor-authorized admin account was supplied and creating/promoting admin accounts is prohibited |
 | **Browser / UI E2E Tests** | React SPA pages (`src/pages/*`) | **NOT TESTABLE** *(in container)* | No headless Chromium/Playwright/Cypress binary installed inside container |
 
 **Total Automated Backend Assertions:** **61 PASS · 0 FAIL · 1 NOT_TESTABLE (`TC-23` inside container)**.
 
 ### 2.2 Documentation Synchronization & Historical Records
-All 11 repository documentation files (`README.md`, `TEST_EVIDENCE_REPORT.md`, `Test_cases.md`, `Database_design.md`, `Production_Integration_Roadmap.md`, `Wallet_Withdrawal_Security.md`, `KPI_Validation_Report.md`, `Analytics_Specification.md`, `ER_Relationship_Validation.md`, `Test_Execution_Report.md` [preserving original `2026-11-19` execution dates/rows under its top superseding notice], and this `FINAL_PROJECT_AUDIT.md`) are synchronized with the **`61 PASS`** baseline, `9` MongoDB collections, `migrate:atlas` script, and production demo-seeding guard.
+All 11 repository documentation files (`README.md`, `TEST_EVIDENCE_REPORT.md`, `Test_cases.md`, `Database_design.md`, `Production_Integration_Roadmap.md`, `Wallet_Withdrawal_Security.md`, `KPI_Validation_Report.md`, `Analytics_Specification.md`, `ER_Relationship_Validation.md`, `Test_Execution_Report.md` [preserving original `2026-11-19` execution dates/rows under its top superseding notice], and this `FINAL_PROJECT_AUDIT.md`) are synchronized with the **`61 PASS`** baseline, `9` MongoDB collections, `migrate:atlas` 5-step runbook, and production demo-seeding guard.
 - **Container Metadata Note:** `/app/applet` contains no `.git` directory in the sandbox container, and ephemeral container outbound IPs are not allowlisted on MongoDB Atlas (`TC-23` remains `NOT_TESTABLE` locally despite verified hosted Render + Atlas connectivity).
 
 ---
@@ -84,8 +85,8 @@ All 11 repository documentation files (`README.md`, `TEST_EVIDENCE_REPORT.md`, `
 
 ### 3.2 Verified Render / Atlas Deployment vs. Local Container Environment
 - **Verified Live Render + MongoDB Atlas Deployment (`https://veloop-rewards-fpii.onrender.com/`):**
-  - Render deployment succeeded cleanly with the updated `/server/db.ts` (`MONGODB_URI`-first resolution) and production seeding guard (`/server/seed/seedData.ts`, `/server.ts`).
-  - MongoDB Atlas production connection is verified **healthy** (`connected: true`, `persistent: true`), confirming that Render outbound IPs (`74.220.48.0/24`, `74.220.56.0/24`) and Atlas credentials succeed.
+  - Render deployment succeeded cleanly with `/server/db.ts` (`MONGODB_URI`-first resolution) and production seeding guard (`/server/seed/seedData.ts`, `/server.ts`).
+  - MongoDB Atlas production connection is verified **healthy** (`connected: true`, `persistent: true`), confirming that Render outbound IPs and Atlas credentials succeed.
   - Existing Atlas **`SIMULATED_DEMO_DATA`** records remain preserved after deployment, and `NODE_ENV=production` automatic demo-seeding is blocked by `seedIfAllowed()` / `seedInitialData()`.
 - **Local / Container Test Runner State:**
   - Inside the local/container sandbox environment, outbound Atlas connectivity fails with `IP_ALLOWLIST_OR_TIMEOUT` (`TC-23: NOT_TESTABLE` inside container) because ephemeral container IPs are not allowlisted on Atlas. In non-production (`NODE_ENV !== 'production'`), `connectDB()` falls back cleanly to embedded `MongoMemoryServer` (`mode: 'embedded'`, `connected: true`, `persistent: false`, `dataClassification: 'SIMULATED_SANDBOX_FALLBACK'`).
@@ -101,22 +102,22 @@ All 11 repository documentation files (`README.md`, `TEST_EVIDENCE_REPORT.md`, `
 | **RESOLVED** | **Withdrawal Race, `IdempotencyLock` & Audit Rollback**<br>`/server/services/payoutService.ts`, `/server/models/IdempotencyLock.ts` | Duplicate `idempotencyKey` serialization under replica-set tx (`RS-03`) and standalone `IdempotencyLock` (`P0-09`); `WS-07` restores `PENDING`/`PROCESSING` and reverses standalone refunds if `AuditLog.create` fails. | **Fixed (`WS-07`, `P0-09`, `RS-03` `PASS`).** |
 | **RESOLVED** | **Claim-Daily Race, `getWallet` Upsert, Spin Refund & Summary**<br>`/server/services/walletService.ts`, `/server/routes/walletRoutes.ts` | Atomic `lastDailyClaimAt` claim filter, `getWallet` upsert, mid-flight spin prize refund (`P0-03`), `totalEarnedVes: 0` empty fallback, and `PROCESSING` withdrawal counts (`P0-04`). | **Fixed (`P0-03`, `P0-04` `PASS`).** |
 | **RESOLVED** | **Auth Revocation, Lockout, Bundle & Rate Limits**<br>`/server/middleware/auth.ts`, `rateLimiter.ts`, `authRoutes.ts`, `LoginPage.tsx`, `/vite.config.ts` | `tokenVersion` immediate revocation (`401`), 5-fail temporary lockout (`423`), 8+ mixed-case/digit password rule (`P0-02`), `/vite.config.ts` cross-platform build guard removing dev demo helpers from `dist/assets/*.js` (`P0-06`), `PATCH /api/admin/users/:id/status`, rate limits across claims/spins/referrals/admin (`P0-08`). | **Fixed (`P0-02`, `P0-06`–`08` `PASS`).** Rate-limit storage stays single-instance in memory (needs Redis for multi-pod scaling). |
-| **RESOLVED** | **CSV Sanitization, `KPI-40` & Admin Console UX**<br>`/src/utils/csvExport.ts`, `analyticsService.ts`, `AdminDashboardPage.tsx`, `PayoutPage.tsx` | Formula prefix neutralization (`P0-11`), `KPI-40` per-currency `APPROVED` payout totals (`INR`/`USD`/`EUR`, `KPI-TEST-07`), `/api/admin/payout-options` + toggle, EUR symbol support, user status & audit pagination/filters. | **Fixed (`KPI-TEST-07`, `P0-11` `PASS`).** |
+| **RESOLVED** | **CSV Sanitization, `KPI-40`, Admin & User UI Error Boundaries**<br>`/src/utils/csvExport.ts`, `analyticsService.ts`, `AdminDashboardPage.tsx`, `ApiDocsPage.tsx`, `PayoutPage.tsx`, `TransactionHistoryPage.tsx`, `WalletDashboardPage.tsx`, `src/services/api.ts` | Formula prefix neutralization (`P0-11`), `KPI-40` per-currency `APPROVED` payout totals (`INR`/`USD`/`EUR`, `KPI-TEST-07`), `/api/admin/payout-options` + toggle, EUR symbol support, user status & audit pagination/filters, inline error/retry alerts across Admin, Wallet, Payout Catalog, and Transactions pages, consistent `encodeURIComponent(...)` URL escaping in `/src/services/api.ts`, and complete `/api-docs` coverage. | **Fixed (`KPI-TEST-07`, `P0-11` `PASS`).** |
 | **HIGH** | **Env Var Drift (`MONGODB_URI` + `MONGODB_URL`)**<br>`/server/db.ts` | Both `MONGODB_URI` and `MONGODB_URL` can coexist in external deployment config; canonical `MONGODB_URI` is prioritized cleanly. | Operational risk if legacy `MONGODB_URL` is stale. |
-| **MEDIUM** | **Withdrawal Cancellation Route & In-Memory Analytics**<br>`withdrawalRoutes.ts`, `analyticsService.ts` | No user-facing `PATCH /api/withdrawals/:id/cancel` route (`CANCELLED` grouped with `REJECTED`); `AnalyticsService` uses `.lean()` scans instead of `$group` pipelines. | Future enhancement before high-volume commercial scaling. |
+| **MEDIUM** | **Withdrawal Cancellation Route & In-Memory Analytics**<br>`withdrawalRoutes.ts`, `analyticsService.ts` | No user-facing `PATCH /api/withdrawals/:id/cancel` route (`CANCELLED` grouped into `withdrawalStats.rejectedCount`); `AnalyticsService` uses `.lean()` scans instead of `$group` pipelines. | Non-blocking refinement prior to high-volume commercial scaling. |
 
 ---
 
-## 5. Simulated (`SIMULATED_DEMO_DATA`) vs. Actual VELOOP Production Functionality
+## 5. Phase-8 Production Readiness Classification (`IMPLEMENTED_AND_VERIFIED` / `IMPLEMENTED_BUT_MANUAL_VERIFICATION_PENDING` / `SIMULATED_DEMO_ONLY` / `BLOCKED_PENDING_COMPANY_APPROVAL` / `NOT_IMPLEMENTED` / `NOT_TESTABLE`)
 
-| System Area | Current Implemented Behavior (`SIMULATED_DEMO_DATA`) | Production Requirement (**NOT IMPLEMENTED / NOT CONNECTED**) |
-| :--- | :--- | :--- |
-| **Database & Persistence** | **Render + MongoDB Atlas connected (`healthy`, `connected: true`, `persistent: true`)** preserving existing Atlas `SIMULATED_DEMO_DATA`, with `NODE_ENV=production` auto-seeding blocked (`PH-09`) and `npm run migrate:atlas` ready. Local container tests use embedded `MongoMemoryServer` / `MongoMemoryReplSet` (`persistent: false`). | Live VELOOP production cluster isolation (M10+ VPC peering, PITR backups) fed exclusively by real VELOOP production traffic (`dataOrigin: 'production'`). |
-| **User Accounts & Records** | Seeded `SIMULATED_DEMO_DATA` accounts (`demo@veloop.test`, `admin@veloop.test`) plus sandbox test signups. | Live VELOOP user database / Core Auth SSO integration + staged identity reconciliation (`user_reconciliation_queue`) (**NOT IMPLEMENTED / NOT CONNECTED**). |
-| **Payout & Cash Settlement** | `SandboxPaymentProvider` (`providerMode: 'SANDBOX_SIMULATED'`) generates synthetic `SBX-*` refs (`SIMULATED_DEMO_DATA`). **Zero real money, UPI transfers, PayPal disbursements, or gift codes are sent.** | Live RazorpayX/Cashfree IMPS/UPI, PayPal Payouts, and Voucher API integrations with signed settlement/reversal webhooks, async reconciliation & DLQ (**NOT IMPLEMENTED / NOT CONNECTED**). |
-| **Ad & Game Event Streams** | Daily claim (`+250 VEs`) and local Fortune Wheel (`Math.random()`); seeded static `AD_REWARD`/`GAME_REWARD` entries (`SIMULATED_DEMO_DATA`). | Server-to-server (S2S) verified ad-mediation postbacks (`AdRevenue`), `SessionLogs`, `TaskEvents`, `FeatureEvents`, and authoritative game-server event bus (**NOT IMPLEMENTED / NOT CONNECTED**). |
-| **Analytics & Flagging** | `GET /api/admin/analytics` hardcodes `productionDataConnected: false` and tags metrics `SIMULATED_DEMO_DATA`. | Schema-level `dataOrigin: 'production' | 'simulated'` partition across all models so live VELOOP KPIs never mix with demo/QA rows (**NOT IMPLEMENTED / NOT CONNECTED**). |
-| **Referral Payouts** | Schema + attribution active (`TC-19` `PASS`), `rewardAmountVes: 0` (`PENDING_BUSINESS_RULE`). | Automated reward crediting enabled **only** after VELOOP approves qualification rules and bonus amounts (**NOT IMPLEMENTED / NOT CONNECTED**). |
+| System Area | Phase-8 Classification | Current Behavior vs. Production Requirement |
+| :--- | :---: | :--- |
+| **Database, Ledger, Auth, RBAC & Build Hygiene (`P0-06`)** | **`IMPLEMENTED_AND_VERIFIED`** | Balanced 5-currency `Wallet`, `WalletTransaction`, 2-leg `JournalEntry`, `runInTransaction()`, standalone `IdempotencyLock`, JWT `tokenVersion` revocation, `423` lockout, `requireAdmin`, `rateLimiter`, `encodeURIComponent`, `/vite.config.ts` build strip (`P0-06`), `migrate:atlas`, and `/api/health` verified (`61 PASS`, `0` TS errors, `0` CVEs). |
+| **Hosted Render + MongoDB Atlas Post-Edit Restart Persistence** | **`IMPLEMENTED_BUT_MANUAL_VERIFICATION_PENDING`** | Prior Render + Atlas deployment verified healthy (`connected=true`, `persistent=true`, `NODE_ENV=production` seeding guard deployed); post-edit Render restart parity test requires authorized Render dashboard access + push approval. |
+| **Manual Admin UI Flow & Browser E2E Verification** | **`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`** / **`NOT_TESTABLE`** | Backend `/api/admin/*` APIs are verified; manual Admin UI walkthrough awaits mentor-authorized admin credentials (`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`). Automated Playwright/Cypress browser E2E is `NOT_TESTABLE` inside container (no browser binary installed). |
+| **User Balances, Daily Claim, Wheel & Sandbox Payouts** | **`SIMULATED_DEMO_ONLY`** | Seeded demo accounts (`demo@veloop.test`), randomized Fortune Wheel prizes, `SandboxPaymentProvider` (`SBX-*` refs), and `/api/admin/analytics` operate over `SIMULATED_DEMO_DATA` (`productionDataConnected: false`) with zero real cash movement. |
+| **Referral Payout Rules, `12` Business KPIs, FX & Conflict Precedence** | **`BLOCKED_PENDING_COMPANY_APPROVAL`** | Referral attribution & anti-abuse run at `0 VEs` (`PENDING_BUSINESS_RULE`); awaits VELOOP sign-off on referral VEs payouts, `12` KPI definitions, UTC vs IST boundary, USD FX conversion rates, conflict source precedence, legal sign-off for any device fingerprinting, and Atlas snapshot + `--apply` approval. |
+| **Live Payment Rails, S2S Telemetry & External Prod Atlas in Container** | **`NOT_IMPLEMENTED`** / **`NOT_TESTABLE`** | RazorpayX/Cashfree/PayPal APIs, signed settlement webhooks + DLQ, `AdRevenue`, `SessionLogs`, `TaskEvents`, `FeatureEvents`, `dataOrigin` partitioning, and Redis multi-pod rate limiting are `NOT_IMPLEMENTED`. Container `TC-23` Atlas check is `NOT_TESTABLE` without IP allowlist. |
 
 ---
 
@@ -132,21 +133,22 @@ Audit verified against `/KPI_Validation_Report.md`, `/Analytics_Specification.md
 | **Total** | **46** | `KPI-01` – `KPI-46` | `28 + 12 + 6 = 46` (`100%` accounted for; zero fabricated metrics). |
 
 ### Remaining Untested Manual / Enterprise Scope
-1. **Browser / Visual E2E Suite:** Zero headless browser E2E coverage (Playwright/Cypress) for React UI interactions, modal state, CSV export downloads, auth redirects, and error states (`NOT_TESTABLE` inside container without headless browser binaries).
-2. **Production Infrastructure Checks:** External Atlas failover/backup-restore test (`TC-23` inside container), Redis-backed multi-pod rate limiting, and webhook HMAC verification (once real payment gateways are integrated).
+1. **Manual Admin UI Verification (`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`):** No mentor-supplied admin test credentials exist in the project scope, and creating or promoting an admin account is prohibited.
+2. **Browser / Visual E2E Suite (`NOT TESTABLE` in container):** No headless browser binary (`Playwright`/`Cypress`) is installed inside the container.
+3. **Production Infrastructure Checks (`NOT CONNECTED`):** External Atlas failover/backup-restore test (`TC-23` inside container), Redis-backed multi-pod rate limiting, and webhook HMAC verification (once real payment gateways are integrated).
 
 ---
 
-## 7. Completed Milestones vs. Commercial Launch Requirements
+## 7. Mentor Submission Checklist & Company-Side Dependencies
 
 ### 7.1 Completed Verification for Internship / Mentor Submission
-1. **Core, P0 & Finalization Hardening (`COMPLETED`):** Balanced double-entry `JournalEntry` accounting (`9` collections), `runInTransaction()` `ClientSession` transactions (`RS-01`–`RS-04`), concurrent duplicate `IdempotencyLock` (`P0-09`), `WS-07` rollback parity, daily claim & spin failure fixes, JWT revocation & lockout, bundle secret cleanup, CSV formula sanitization, `KPI-40`, Admin UI filters/pagination/toggles, and `npm run migrate:atlas` (`P0-12`).
-2. **All 11 Repository Documentation Files Synchronized (`COMPLETED`):** Every report matches the verified **`61 PASS · 0 FAIL · 1 NOT_TESTABLE`** test baseline, preserving `2026-11-19` historical dates in `Test_Execution_Report.md` intact.
-3. **Production Demo-Seeding Guard & Render + Atlas Deployment (`COMPLETED`):** Deployed `isProductionEnvironment()` / `seedIfAllowed()` / `seedInitialData()` guard (`PH-09` `PASS`), verified Render deployment + MongoDB Atlas **`healthy` / `connected=true` / `persistent=true`**.
+1. **Core, P0 & Finalization Hardening (`IMPLEMENTED`):** Balanced double-entry `JournalEntry` accounting (`9` collections), `runInTransaction()` `ClientSession` transactions (`RS-01`–`RS-04`), concurrent duplicate `IdempotencyLock` (`P0-09`), `WS-07` rollback parity, daily claim & spin failure fixes, JWT revocation & lockout, bundle secret cleanup (`P0-06`), CSV formula sanitization (`P0-11`), `KPI-40`, Admin UI error surfacing/filters/pagination/toggles, `/api-docs` accuracy, and `npm run migrate:atlas` 5-step workflow (`P0-12`).
+2. **All 11 Repository Documentation Files Synchronized (`IMPLEMENTED`):** Every report matches the verified **`61 PASS · 0 FAIL · 1 NOT_TESTABLE`** test baseline, preserving `2026-11-19` historical dates in `Test_Execution_Report.md` intact.
+3. **Production Demo-Seeding Guard & Render + Atlas Deployment (`IMPLEMENTED`):** Deployed `isProductionEnvironment()` / `seedIfAllowed()` / `seedInitialData()` guard (`PH-09` `PASS`), verified Render deployment + MongoDB Atlas **`healthy` / `connected=true` / `persistent=true`**.
 
-### 7.2 Required Before Real Commercial Production Cutover (Post-Internship)
-1. Remove any unused duplicate `MONGODB_URL` env var alongside canonical `MONGODB_URI`, and apply `npm run migrate:atlas -- --apply --confirm-atlas-migration` after reviewing `--dry-run` output.
-2. Add Redis-backed distributed rate limiting, Admin MFA/SSO, `PATCH /api/withdrawals/:id/cancel`, `$group` analytics pipelines, stakeholder sign-off on the 12 confirmation KPIs + referral payout rules, and real payment gateway integrations (`RazorpayX`/`Cashfree`/`PayPal`) + live VELOOP data feeds (**NOT IMPLEMENTED / NOT CONNECTED**).
+### 7.2 Company-Side Dependencies (Required Before Live Cutover)
+1. **Authorized Credentials & Approvals (`PENDING_BUSINESS_APPROVAL`):** Provide mentor-authorized admin account for manual Admin UI testing (`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`); approve Atlas snapshot + `npm run migrate:atlas -- --apply --confirm-atlas-migration`; sign off on the `12` business KPIs, referral VEs rules, UTC vs IST boundary, USD FX rates, conflict precedence, and privacy rules before any device fingerprinting.
+2. **External Integrations & Infra (`NOT CONNECTED`):** Provide RazorpayX/Cashfree/PayPal API keys & webhooks, Ad Mediation S2S `AdRevenue` + `SessionLogs`/`TaskEvents`/`FeatureEvents` feeds, Core Auth/SSO exports, dedicated production Atlas M10+ VPC/backups, CI/CD IP allowlist (`TC-23`), and Redis for distributed rate limiting.
 
 ---
 
@@ -155,7 +157,54 @@ Audit verified against `/KPI_Validation_Report.md`, `/Analytics_Specification.md
 | Assessment Dimension | Rating | Verdict |
 | :--- | :---: | :--- |
 | **Core Architecture & Double-Entry Accounting** | **Strong (95%)** | Full-stack multi-currency wallet, balanced double-entry journal (`JournalEntry`), withdrawal state machine, `runInTransaction` `ClientSession` support, referral tracking, audit logging, and KPI analytics. |
-| **Automated Backend & Security Verification** | **Strong (95%)** | `61 PASS / 0 FAIL / 1 NOT_TESTABLE` (`TC-23` inside container) across 6 suites (`npm test`, `test:security`, `test:kpi`, `test:hardening`, `test:p0`, `test:replset`), `0` TS errors, `0` audit CVEs; lacks only headless browser E2E inside container. |
+| **Automated Backend & Security Verification** | **Strong (95%)** | `61 PASS / 0 FAIL / 1 NOT_TESTABLE` (`TC-23` inside container) across 6 suites (`npm test`, `test:security`, `test:kpi`, `test:hardening`, `test:p0`, `test:replset`), `0` TS errors, `0` audit CVEs; manual Admin UI UAT stays `BLOCKED_PENDING_AUTHORIZED_ACCOUNT`. |
 | **Hosted Deployment & Database Persistence** | **Verified (Demo Scope)** | Render deployment healthy with MongoDB Atlas `connected=true`, `persistent=true`, existing `SIMULATED_DEMO_DATA` preserved, and `NODE_ENV=production` auto-seeding disabled. |
 | **Internship / Academic Evaluation Readiness** | **READY** | Complete functional prototype, verified live Render + Atlas persistence (`SIMULATED_DEMO_DATA`), synchronized evidence reports, and explicit scope boundaries for mentor review. |
-| **Commercial Production Readiness** | **NOT READY (Real Integrations Pending)** | Requires **live payment gateway integration (NOT IMPLEMENTED)**, **actual VELOOP production data feeds (NOT CONNECTED)**, stakeholder KPI/referral rule sign-off, and distributed Redis rate-limiting / MFA hardening. |
+| **Commercial Production Readiness** | **NOT READY (Real Integrations Pending)** | Requires **live payment gateway integration (`NOT IMPLEMENTED`)**, **actual VELOOP production data feeds (`NOT CONNECTED`)**, stakeholder KPI/referral rule sign-off (`PENDING_BUSINESS_APPROVAL`), and distributed Redis rate-limiting / MFA hardening. |
+
+---
+
+## 9. Mentor Practical Evidence Package (Atlas Runbook, Data Classification, Integration Checklist & Demo Script)
+
+### 9.1 Safe MongoDB Atlas & Render Persistence Verification Procedure (Non-Destructive)
+- **Current Container Limitation:** Live Render restart and production Atlas verification **cannot be executed from inside this container** because: (a) authorized Render dashboard access is outside this environment, (b) dynamic container outbound IPs are not allowlisted on Atlas (`TC-23`), and (c) workspace safety rules prohibit mutating production Atlas records or triggering deployments without explicit mentor approval and backup.
+- **Authorized Post-Submission Verification Procedure (For Explicitly Identified Test Account, e.g. `mentor.persistence.check@veloop.test`):**
+  1. **Backup & Read-Only Snapshot Check:** Confirm a current MongoDB Atlas snapshot exists; do **not** run cleanup scripts or `migrate:atlas --apply`.
+  2. **Pre-Restart Baseline:** Using only the explicitly designated non-production test account (`role: 'user'`), record `GET /api/health` (`mode: "atlas", connected: true, persistent: true`), `GET /api/wallet` (`ves`, `sves`, `gems`, `tokens`, `spins`), `GET /api/wallet/transactions?page=1&limit=10` (latest `transactionId` + `balanceAfter`), and `GET /api/withdrawals` timestamps.
+  3. **Authorized Service Restart:** Trigger **Manual Restart (`Restart latest deploy`)** in the authorized Render Dashboard (without pushing new code unless releasing verified changes) and wait for `GET /api/health` to return `HTTP 200`.
+  4. **Post-Restart Parity Verification:** Log back into the exact same test account and verify `GET /api/wallet`, `GET /api/wallet/transactions`, and `GET /api/withdrawals` return byte-identical balances, IDs, and timestamps without mutating or deleting any other user documents.
+
+### 9.2 Strict 4-Category Data Classification
+
+| Data Category | Classification Scope | Real Financial Value? | Exact Examples |
+| :--- | :--- | :---: | :--- |
+| **`SIMULATED_DEMO_DATA`** | Seeded evaluation records in local sandbox & preserved demo docs on evaluation Atlas | **No (`0` real cash)** | `demo@veloop.test` (`25,000 VEs`), `TXN-INIT-001..010`, `WTH-HIST-001`, Fortune Wheel random prizes, `/api/admin/analytics` metrics (`productionDataConnected: false`) |
+| **Actual Application Test-Account Data** | User accounts & transactions registered interactively during manual/automated tests | **No (`SandboxPaymentProvider`)** | Isolated `USR-*` test signups (`test/*.ts`, practical verification `USR-1795872939688-3E89E0`), or user accounts registered manually on the Render evaluation app |
+| **Actual VELOOP Production Data** | Live customer balances, production ad-mediation events, real cash settlements | **N/A (`None Present`)** | **`None` (`0` real VELOOP production user, ad, session, or bank payout records connected)** |
+| **`NOT_IMPLEMENTED`** | External commercial gateways & upstream event feeds | **N/A** | RazorpayX/Cashfree UPI, PayPal MassPay, Gift Voucher APIs, HMAC settlement webhooks, DLQs, `AdRevenue` S2S feeds, `SessionLogs`/`TaskEvents`/`FeatureEvents`, Core Auth/SSO exports, Redis rate limiter |
+
+### 9.3 Frontend & Backend Integration Verification Checklist
+
+| Route / Module | Verified Status | Evidence Summary |
+| :--- | :---: | :--- |
+| **Login (`/login`, `POST /api/auth/login`)** | **Verified (Isolated API + Dev Build)** | JWT issued on valid bcrypt password, `401` on bad password, `403` on suspended account, `423` on 5 failed logins, production `dist/` excludes `/auth/demo-login`. |
+| **Registration (`/register`, `POST /api/auth/register`)** | **Verified (Isolated API + Dev Build)** | Assigns unique `VEL-*` referral code, starter balances + balanced 2-leg `JournalEntry`, blocks duplicate emails (`409`), enforces password strength. |
+| **Wallet (`/wallet`, `GET /api/wallet`, `claim-daily`, `spin`)** | **Verified (Isolated API)** | Multi-currency isolation verified, `24h` atomic cooldown enforced, spin debit + prize credit + refund-on-error verified (`P0-03`). |
+| **Payout (`/payout`, `/api/payout/methods`, `/api/payout/options`)** | **Verified (Isolated API)** | Returns `4` method families and `11` options (`INR`/`USD`/`EUR`); `SandboxPaymentProvider` enforces beneficiary formatting without real cash movement. |
+| **Transactions (`/transactions`, `/api/wallet/transactions`)** | **Verified (Isolated API)** | Returns paginated ledger (`balanceBefore`/`balanceAfter`) synced with balanced `JournalEntry` legs (`TEST_EVIDENCE_REPORT.md` §6.1). |
+| **Withdrawals (`/withdrawals`, `POST/GET /api/withdrawals`)** | **Verified (Isolated API)** | Atomic VE reservation, concurrent duplicate `idempotencyKey` serialization (`1` withdrawal, `1` debit, `2` journal legs), `APPROVE` (`SBX-*`) & `REJECT` (`REFUND`) tested. |
+| **API Docs (`/api-docs`)** | **Verified (SPA Route + Source Audit)** | HTTP `200` route serving; reflects auth, wallet, payout, withdrawal, referral, health, and admin routes accurately. |
+| **Admin RBAC & Normal-User Restriction (`/api/admin/*`)** | **Verified (Isolated API)** | Normal user blocked with **`HTTP 403`** across `/users`, `/withdrawals`, `/audit-logs`, and `/analytics`; unauth requests blocked with **`HTTP 401`**. |
+| **Admin Dashboard, Users & Wallets, Audit Trail, Analytics UI** | **`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`** | Source-audited (error banner + pagination + CSV sanitization added) & backend APIs verified, but live manual admin browser demonstration blocked awaiting mentor-supplied admin credentials. |
+
+### 9.4 Concise Mentor Live Demonstration Script (5-Minute Walkthrough)
+1. **Verify Build, Bundle Hygiene & Tests (Terminal — Isolated):**
+   - Show `unset MONGODB_URI MONGODB_URL MONGO_URL && npm test && npm run lint && npm run build` (`61 PASS / 0 FAIL / 1 NOT_TESTABLE [TC-23]`, `0` TS errors).
+   - Run bundle grep on `dist/assets/*.js` confirming `0` occurrences of `/auth/demo-login` or seeded credentials.
+2. **Health & Public Payout Catalog (`GET /api/health`, `GET /api/payout/options`):**
+   - Open `/api-docs` and `GET /api/health` to confirm `pingOk: true`, `providerMode: 'SANDBOX_SIMULATED'`, and explicit `SIMULATED_DEMO_DATA` boundary.
+3. **Register, Wallet Credit/Debit & Ledger Traceability (`/register` $\rightarrow$ `/wallet` $\rightarrow$ `/transactions`):**
+   - Register a sandbox user, inspect starter `1,000 VEs`, trigger Daily Claim (`+250 VEs`, `+1 Spin`) and Fortune Wheel (`-1 Spin`), then inspect `/transactions` showing `balanceBefore`/`balanceAfter`.
+4. **Duplicate Withdrawal Protection & Rejection Refund (`/payout` $\rightarrow$ `/withdrawals`):**
+   - Submit two requests with the same `idempotencyKey` (`OPT-UPI-250`) and show only `1` withdrawal and `1` debit appear under `/withdrawals`; demonstrate admin RBAC blocking normal users (`403` on `/api/admin/users`) and state clearly that live Admin UI actions await mentor-authorized admin credentials (`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`).
+

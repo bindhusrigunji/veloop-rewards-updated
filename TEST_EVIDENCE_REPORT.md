@@ -1,10 +1,10 @@
 # VELOOP Rewards — Test Evidence Report
 
 **Prepared For:** Technical & Milestone Verification  
-**Latest Verification Date (UTC):** `2026-11-26` (`12:14 UTC`)  
-**Runtime Environment:** Node.js `v22.23.2` · npm `10.9.8` · Linux Sandbox Container (`MongoMemoryServer ^11.3.0`, `MongoMemoryReplSet`, `Mongoose ^9.12.1`, `Express ^4.21.2`)  
-**Data Classification:** `SIMULATED_DEMO_DATA` (Local container tests execute in isolated `MongoMemoryServer` / `MongoMemoryReplSet` databases under `unset MONGODB_URI MONGODB_URL MONGO_URL` with `productionDataConnected: false`; external Render deployment was previously verified connected to MongoDB Atlas with `connected=true`, `persistent=true`, preserving `SIMULATED_DEMO_DATA` records; real payment integrations and actual VELOOP production data remain **NOT IMPLEMENTED / NOT CONNECTED**)  
-**Scope:** Automated execution across core integration, withdrawal state-machine & rollback security (`WS-01`–`WS-07`), schema-backed KPI accuracy (`KPI-TEST-01`–`KPI-TEST-07` incl. `KPI-40`), platform hardening (`PH-01`–`PH-09`), Phase P0 double-entry accounting/auth/CSV/migration checks (`P0-01`–`P0-12`), replica-set multi-document ACID transactions (`RS-01`–`RS-04`), production client bundle secret scan (enforced cross-platform in `/vite.config.ts`), `bun audit`, `tsc --noEmit`, `vite build`, and live dev-mode Vite middleware `/api/health` smoke check.
+**Latest Verification Date (UTC):** `2026-11-28` (`13:33 UTC` – `13:35 UTC`)  
+**Runtime Environment:** Node.js `v22.23.5` · npm `10.9.9` · bun `1.4.4` · Linux Sandbox Container (`MongoMemoryServer ^11.3.0`, `MongoMemoryReplSet`, `Mongoose ^9.12.1`, `Express ^4.21.2`)  
+**Data Classification:** `SIMULATED_DEMO_DATA` (Local container tests execute in isolated `MongoMemoryServer` / `MongoMemoryReplSet` databases under `unset MONGODB_URI MONGODB_URL MONGO_URL` with `productionDataConnected: false`; external Render deployment was previously verified connected to MongoDB Atlas with `connected=true`, `persistent=true`, preserving `SIMULATED_DEMO_DATA` records; real payment integrations and actual VELOOP production data remain **NOT_IMPLEMENTED** / not connected)  
+**Scope:** Automated execution across core integration, withdrawal state-machine & rollback security (`WS-01`–`WS-07`), schema-backed KPI accuracy (`KPI-TEST-01`–`KPI-TEST-07` incl. `KPI-40`), platform hardening (`PH-01`–`PH-09`), Phase P0 double-entry accounting/auth/CSV/UI error-handling/URL-encoding/migration checks (`P0-01`–`P0-12`), replica-set multi-document ACID transactions (`RS-01`–`RS-04`), production client bundle secret scan (enforced cross-platform in `/vite.config.ts`), `bun audit`, `tsc --noEmit`, `vite build`, and live dev-mode Vite middleware `/api/health` + practical workflow checks.
 
 ---
 
@@ -12,26 +12,27 @@
 
 | Verification Command | Purpose | Result | Details |
 | :--- | :--- | :--- | :--- |
-| `npm test` (`tsx test/runTests.ts`) | Primary 23-case core suite | **22 PASS · 0 FAIL · 1 NOT_TESTABLE** | `TC-01`–`TC-22` PASS (including `TC-19` Referral Conversion KPI); `TC-23` External Atlas DB remains **NOT_TESTABLE** inside isolated local/container test environment |
+| `npm test` (`tsx test/runTests.ts`) | Primary 23-case core suite | **22 PASS · 0 FAIL · 1 NOT_TESTABLE** | `TC-01`–`TC-22` PASS (including `TC-19` Referral Conversion KPI); `TC-23` External Atlas DB remains **`NOT_TESTABLE`** inside isolated local/container test environment |
 | `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`) | Withdrawal state-machine, concurrency & rollback suite | **7 PASS · 0 FAIL** | Covers `WS-01`–`WS-07` (`WS-07`: standalone rollback & reversal when `AuditLog` persistence fails) |
 | `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`) | Schema-backed KPI & analytics accuracy suite | **7 PASS · 0 FAIL** | Covers `KPI-TEST-01`–`KPI-TEST-07` (including `duplicateIdempotencyBlockedCount` and `KPI-40` APPROVED multi-currency payout valuation) |
 | `npm run test:hardening` (`tsx test/platformHardeningTests.ts`) | Referral attribution, payout sandbox, DB health, seed guard & security suite | **9 PASS · 0 FAIL** | Covers `PH-01`–`PH-09` (`PH-08`: `MONGODB_URI` precedence & production `503` failure reporting; `PH-09`: `NODE_ENV=production` blocks demo seeding while preserving dev/test seeding) |
-| `npm run test:p0` (`tsx test/p0ReliabilitySecurityTests.ts`) | Phase P0 double-entry ledger, security, CSV & migration suite | **12 PASS · 0 FAIL** | Covers `P0-01`–`P0-12` (2-leg balanced `JournalEntry`, atomic wallet upsert, daily/spin concurrency, bundle isolation `P0-06`, `tokenVersion` revocation `P0-07`, rate limits, CSV injection neutralization `P0-11`, non-destructive legacy migration `P0-12`) |
+| `npm run test:p0` (`tsx test/p0ReliabilitySecurityTests.ts`) | Phase P0 double-entry ledger, security, CSV, UI/URL guards & migration suite | **12 PASS · 0 FAIL** | Covers `P0-01`–`P0-12` (2-leg balanced `JournalEntry`, atomic wallet upsert, daily/spin concurrency, bundle isolation `P0-06`, `tokenVersion` revocation `P0-07`, rate limits, CSV injection neutralization, `encodeURIComponent` & inline UI error/retry states `P0-11`, non-destructive legacy migration `P0-12`) |
 | `npm run test:replset` (`tsx test/replicaSetTransactionTests.ts`) | Isolated replica-set multi-document ACID suite | **4 PASS · 0 FAIL** | Covers `RS-01`–`RS-04` using `MongoMemoryReplSet` verifying real transaction commit & abort rollback parity across `Wallet`, `WalletTransaction`, `JournalEntry`, `Withdrawal`, and `AuditLog` |
-| `bun audit` (`v1.4.4`) | Lockfile dependency vulnerability check | **PASS (0 vulnerabilities)** | Checked `324 packages` cleanly (`140.00ms` on `2026-11-26`) |
-| `npm run lint` (`tsc --noEmit`) | Strict TypeScript static type check | **PASS (0 errors)** | Clean compilation across backend, scripts, tests, and React frontend |
-| `npm run build` (`vite build`) | Production client bundle & credential scan | **PASS** | Built `dist/index.html` (`0.95 kB`), `dist/assets/index-YHP4mXqB.css` (`54.35 kB`), `dist/assets/index-CcnV1Hk_.js` (`406.68 kB`); `/vite.config.ts` strips dev demo flags during production builds even if `NODE_ENV=development` is set (`0` matches for demo credentials, `/auth/demo-login`, `1-Click Demo Login`, or `evaluation-only sandbox`) |
-| Ephemeral Dev Server Smoke Check | `PORT=3199 NODE_ENV=development npx tsx server.ts` | **PASS (`HTTP 200`)** | `/api/health` returned `status: "healthy"`, `mode: "embedded"`, `connected: true`, `pingOk: true` (`4ms` latency); Vite middleware served `/src/main.tsx` and kept dev `/auth/demo-login` active |
-| Render + MongoDB Atlas Deployment | External hosted runtime (verified prior to local Vite hardening) | **Verified Healthy (External)** | External deployment connected to Atlas (`connected=true`, `persistent=true`) with existing demo data preserved; latest local build guard should be pushed/deployed on next approved release |
-| Browser / UI E2E Tests | Headless browser DOM & visual click tests | **NOT TESTABLE** | No Chromium/Chrome binary or Playwright/Puppeteer runner is installed in this sandbox container; React UI verified via source inspection, `tsc --noEmit`, `vite build`, and live Express/Vite smoke checks |
+| `bun audit` (`v1.4.4`) | Lockfile dependency vulnerability check | **PASS (0 vulnerabilities)** | Checked `324 packages` cleanly (`135.00ms`, `exit 0`) |
+| `npm run lint` (`tsc --noEmit`) | Strict TypeScript static type check | **PASS (0 errors)** | Clean compilation (`13:34:58Z`–`13:35:16Z`, `exit 0`) across backend, scripts, tests, and React frontend |
+| `npm run build` (`vite build`) | Production client bundle & credential scan | **PASS** | Built `dist/index.html` (`0.95 kB`), `dist/assets/index-CP84kNc9.css` (`54.38 kB`), `dist/assets/index-By6dFDpq.js` (`411.00 kB`, `738ms`, `exit 0`); `/vite.config.ts` strips dev demo flags even under shell `NODE_ENV=development` (`0` matches for demo credentials, `/auth/demo-login`, `1-Click Demo Login`, or `evaluation-only sandbox`) |
+| Isolated Live Practical Run | Express + Vite SPA + isolated `MongoMemoryServer` (`13:35:21Z` & `13:35:38Z`) | **PASS (`HTTP 200`/`201`/`401`/`403`)** | Demonstrated user signup/login, wallet credit (`+10,000`) & debit (`-500`), daily claim, wheel spin, `10/10` balanced 2-leg `JournalEntry` pairs, concurrent duplicate withdrawal dedup, `SandboxPaymentProvider` approve & reject+refund, SPA route serving, and `403` admin RBAC enforcement |
+| Render + MongoDB Atlas Persistence | External hosted runtime & Atlas cluster | **`IMPLEMENTED_BUT_MANUAL_VERIFICATION_PENDING`** | Prior hosted health verified `connected=true, persistent=true` with `SIMULATED_DEMO_DATA` preserved; post-edit Render service restart check cannot run inside container (no authorized Render dashboard access / Atlas write prohibition; see `MENTOR_DEMONSTRATION_CHECKLIST.md`) |
+| Manual Admin UI Verification | Admin Dashboard, Users & Wallets, Audit Trail, Analytics | **`BLOCKED_PENDING_AUTHORIZED_ACCOUNT`** | Audited in source and verified at backend API level; live manual browser verification blocked because no mentor-authorized admin account was supplied and creating/promoting admin accounts is prohibited |
+| Browser / UI E2E Tests | Headless browser DOM & visual click tests | **`NOT_TESTABLE`** | No Chromium/Chrome binary or Playwright/Cypress runner is installed in this sandbox container; React UI verified via source inspection, `tsc --noEmit`, `vite build`, and live Express/Vite smoke checks |
 
-**Aggregate Automated Assertions:** **`61 PASS`** (`22 + 7 + 7 + 9 + 12 + 4`), **`0 FAIL`**, **`1 NOT_TESTABLE`** (`TC-23` in local/container runner), plus Browser E2E **`NOT TESTABLE`** in this container.
+**Aggregate Automated Assertions:** **`61 PASS`** (`22 + 7 + 7 + 9 + 12 + 4`), **`0 FAIL`**, **`1 NOT_TESTABLE`** (`TC-23` in local/container runner), plus Browser E2E **`NOT_TESTABLE`** in this container.
 
 ---
 
 ## 2. Core Integration Suite (`npm test` — `test/runTests.ts`, `22 PASS · 0 FAIL · 1 NOT_TESTABLE`)
 
-Every passing case below executes against an in-process Express server bound to `127.0.0.1` (`createApp()`) backed by isolated embedded `MongoMemoryServer` collections (`veloop_rewards`). Historical per-case reference durations from `test/runTests.ts` are shown alongside the fresh `2026-11-26` full-suite re-execution (`22 PASS · 0 FAIL · 1 NOT_TESTABLE`).
+Every passing case below executes against an in-process Express server bound to `127.0.0.1` (`createApp()`) backed by isolated embedded `MongoMemoryServer` collections (`veloop_rewards`). Representative per-case metrics from `test/runTests.ts` are shown alongside the fresh `2026-11-28` full-suite re-execution (`22 PASS · 0 FAIL · 1 NOT_TESTABLE`).
 
 | Test ID | Category | Test Case Description | Verified Result | Historical Duration |
 | :--- | :--- | :--- | :--- | :---: |
@@ -62,7 +63,7 @@ Every passing case below executes against an in-process Express server bound to 
 
 ---
 
-## 3. Supplementary Verification Suites (`39 PASS · 0 FAIL` on `2026-11-26`)
+## 3. Supplementary Verification Suites (`39 PASS · 0 FAIL` on `2026-11-28`)
 
 ### 3.1 Withdrawal State-Machine, Concurrency & Rollback Suite (`npm run test:security` — `7 PASS · 0 FAIL`)
 - `✓ [WS-01]` Prevent rejection/refund and re-approval after a withdrawal is `APPROVED` $\rightarrow$ **PASS**
@@ -133,29 +134,54 @@ Every passing case below executes against an in-process Express server bound to 
 
 ---
 
-## 5. Build, Audit, Bundle-Scan & Health Smoke Outputs (`2026-11-26`)
+## 5. Timestamped Command Execution Log & Bundle Scan (`2026-11-28 UTC`)
+
+| Command | Start (UTC) | End (UTC) | Exit Code | Observed Output Summary |
+| :--- | :---: | :---: | :---: | :--- |
+| `npm run test:kpi` | `13:33:22Z`* | `13:33:27Z` | `0` | `TOTAL: 7 \| PASS: 7 \| FAIL: 0` (`KPI-TEST-01`–`KPI-TEST-07`) |
+| `npm run test:hardening` | `13:33:27Z` | `13:33:36Z` | `0` | `TOTAL: 9 \| PASS: 9 \| FAIL: 0` (`PH-01`–`PH-09`) |
+| `npm run test:p0` | `13:33:36Z` | `13:33:43Z` | `0` | `TOTAL: 12 \| PASS: 12 \| FAIL: 0` (`P0-01`–`P0-12`) |
+| `npm run test:replset` | `13:33:43Z` | `13:33:47Z` | `0` | `TOTAL: 4 \| PASS: 4 \| FAIL: 0` (`RS-01`–`RS-04`) |
+| `npm test` | `13:34:23Z`* | `13:34:30Z` | `0` | `22 PASS \| 0 FAIL \| 1 NOT_TESTABLE` (`TC-01`–`TC-22` PASS; `TC-23` `NOT_TESTABLE`) |
+| `npm run test:security` | `13:34:30Z` | `13:34:34Z` | `0` | `TOTAL: 7 \| PASS: 7 \| FAIL: 0` (`WS-01`–`WS-07`) |
+| `npm run lint` (`tsc --noEmit`) | `13:34:58Z` | `13:35:16Z` | `0` | `0` TypeScript errors |
+| `npm run build` (`vite build`) | `13:35:16Z` | `13:35:18Z` | `0` | `dist/index.html` (`0.95 kB`), `dist/assets/index-CP84kNc9.css` (`54.38 kB`), `dist/assets/index-By6dFDpq.js` (`411.00 kB`, `738ms`) |
+| `bun audit` | `13:35:18Z` | `13:35:18Z` | `0` | `No vulnerabilities found (checked 324 packages) [135.00ms]` |
+
+*(Note: `test:kpi`, `test:hardening`, `test:p0`, `test:replset` executed in Task 578 `[13:32:54Z–13:33:47Z]`; `npm test`, `test:security`, `lint`, `build`, `bun audit` were re-verified with full verbatim boundary timestamps in Tasks 609 & 618.)*
 
 ```text
-> bun audit
-bun audit v1.4.4 (38afee6c8)
-No vulnerabilities found (checked 324 packages) [140.00ms]
-
-> npm run lint
-> tsc --noEmit
-(exit code 0 — 0 errors)
-
-> npm run build (under NODE_ENV=development shell, normalized by /vite.config.ts)
-> vite build
-dist/index.html                   0.95 kB │ gzip:   0.42 kB
-dist/assets/index-YHP4mXqB.css   54.35 kB │ gzip:   9.70 kB
-dist/assets/index-CcnV1Hk_.js   406.68 kB │ gzip: 105.97 kB
-
-> Production JS bundle scan (dist/assets/index-CcnV1Hk_.js)
-AdminSecure123!: 0 | Password123!: 0 | admin@veloop.test: 0 | demo@veloop.test: 0 | /auth/demo-login: 0 | 1-Click Demo Login: 0 | evaluation-only sandbox: 0
-
-> Dev middleware smoke check (PORT=3199 NODE_ENV=development npx tsx server.ts)
-GET /api/health -> HTTP 200 {"status":"healthy","app":"VELoop Rewards - Wallet & Payout System","environment":"development","database":{"mode":"embedded","connected":true,"persistent":false,"pingOk":true,"latencyMs":4,"readyState":1}}
-GET / -> served /src/main.tsx
-GET /src/services/api.ts -> served devSandboxAuth (/auth/demo-login active in dev mode)
+> Production JS bundle scan (dist/assets/index-By6dFDpq.js, 410904 bytes)
+AdminSecure123!:0 | Password123!:0 | admin@veloop.test:0 | demo@veloop.test:0 | /auth/demo-login:0 | 1-Click Demo Login:0 | evaluation-only sandbox:0
 ```
+
+---
+
+## 6. Isolated Practical Verification Transcript (`2026-11-28T13:35:21Z` & `2026-11-28T13:35:38Z`)
+
+Executed against an isolated `MongoMemoryServer` + Express + Vite middleware server (`unset MONGODB_URI MONGODB_URL MONGO_URL`, zero Atlas records touched):
+
+### 6.1 Wallet Credit, Debit & Duplicate Withdrawal Prevention
+- **Test User Registered & Logged In:** `USR-1795872939688-3E89E0` (`POST /api/auth/register -> 201`, `POST /api/auth/login -> 200`; starter wallet `ves: 1000, spins: 2`).
+- **Wallet Credit (`ADMIN_CREDIT`):** `TXN-1795872939770-27C311ED` (`+10,000 ves`, `balanceBefore: 1000`, `balanceAfter: 11000`, `journalGroupId: JRN-1795872939770-2D3CCEC8`).
+- **Wallet Debit (`ADMIN_DEBIT`):** `TXN-1795872939793-6C3191B7` (`-500 ves`, `balanceBefore: 11000`, `balanceAfter: 10500`, `journalGroupId: JRN-1795872939793-5D18BE73`).
+- **Daily Claim & Wheel:** `POST /api/wallet/claim-daily -> HTTP 200` (`ves: 10750, spins: 3`); `POST /api/wallet/spin -> HTTP 200` (`prize: 50 Tokens`, `ves: 10750, spins: 2`).
+- **Transaction History & Double-Entry Ledger Parity:** `GET /api/wallet/transactions?page=1&limit=20 -> HTTP 200` (`10` records under `data`); `10 / 10` rows verified with `2` balanced `JournalEntry` legs each (`SUM(DEBIT) === SUM(CREDIT)`).
+- **Concurrent Duplicate Withdrawal (`idempotencyKey`, `OPT-UPI-250` = `3,000 ves`):**
+  - Parallel `POST /api/withdrawals` responses: Request 1 `HTTP 201` (`WTH-1795872939927-4332B287`), Request 2 `HTTP 201` (`WTH-1795872939927-4332B287`) — **identical record returned** (`same: true`).
+  - Database verification: `wCount = 1`, `dCount = 1`, `rCount = 1` (`WITHDRAWAL_IDEMPOTENCY_REPLAY`), `vesBefore = 10750 -> vesAfter = 7750`.
+
+### 6.2 `SandboxPaymentProvider` Approval, Rejection & Automatic Refund
+- **Sandbox Approval (`WTH-1795872939927-4332B287`):** `status: "APPROVED"`, `providerMode: "SANDBOX_SIMULATED"`, `providerReferenceId: "SBX-UPI-1795872939990-0C4F64"` (`3,000 ves`; simulated only — zero real money sent).
+- **Rejection & Automatic Refund (`WTH-1795872940002-58C4FB38`, `OPT-PP-005` = `5,000 ves` -> `$5 USD`):**
+  - Submitted (`7750 -> 2750 ves`), then rejected (`reason: "Invalid test beneficiary email"`).
+  - Observed `status: "REJECTED"`, `preRej: 2750 -> postRej: 7750`.
+  - Refund ledger entry created: `TXN-1795872940036-DC820F18` (`type: "CREDIT"`, `source: "REFUND"`, `amount: 5000`, `journalGroupId: JRN-1795872940036-10CDCB64`, balanced 2-leg `JournalEntry` verified: `balanced: true`).
+  - Audit trail sequence recorded: `USER_REGISTERED` $\rightarrow$ `ADMIN_WALLET_CREDIT` $\rightarrow$ `ADMIN_WALLET_DEBIT` $\rightarrow$ `WITHDRAWAL_REQUESTED` $\rightarrow$ `WITHDRAWAL_IDEMPOTENCY_REPLAY` $\rightarrow$ `WITHDRAWAL_APPROVED` $\rightarrow$ `WITHDRAWAL_REQUESTED` $\rightarrow$ `WITHDRAWAL_REJECTED_REFUNDED`.
+
+### 6.3 Frontend SPA Routes & Backend Authorization Checks (`2026-11-28T13:35:23Z`)
+- **SPA Routes Served (`HTTP 200` via Express + Vite middleware):** `/login:200`, `/register:200`, `/wallet:200`, `/payout:200`, `/transactions:200`, `/withdrawals:200`, `/api-docs:200`, `/admin:200`.
+- **Health & Payout Catalog APIs:** `GET /api/health -> 200` (`mode=embedded, pingOk=true`), `GET /api/payout/methods -> 200` (`4` methods), `GET /api/payout/options -> 200` (`11` options).
+- **RBAC Enforcement:** Unauthenticated `GET /api/wallet -> HTTP 401`; normal authenticated user (`role: 'user'`) blocked with **`HTTP 403`** across `/api/admin/users`, `/api/admin/withdrawals`, `/api/admin/audit-logs`, and `/api/admin/analytics`.
+
 

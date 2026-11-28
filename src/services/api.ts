@@ -394,7 +394,7 @@ export const api = {
   },
 
   getWithdrawalById: (id: string) =>
-    request<{ success: boolean; withdrawal: WithdrawalRecord }>(`/withdrawals/${id}`),
+    request<{ success: boolean; withdrawal: WithdrawalRecord }>(`/withdrawals/${encodeURIComponent(id)}`),
 
   // Admin
   adminGetUsers: () =>
@@ -414,13 +414,16 @@ export const api = {
     }),
 
   adminGetWithdrawals: (status?: string) => {
-    const url = status && status !== 'ALL' ? `/admin/withdrawals?status=${status}` : '/admin/withdrawals';
+    const url =
+      status && status !== 'ALL'
+        ? `/admin/withdrawals?status=${encodeURIComponent(status)}`
+        : '/admin/withdrawals';
     return request<{ success: boolean; withdrawals: WithdrawalRecord[] }>(url);
   },
 
   adminApproveWithdrawal: (id: string, reviewNote?: string) =>
     request<{ success: boolean; message: string; withdrawal: WithdrawalRecord }>(
-      `/admin/withdrawals/${id}/approve`,
+      `/admin/withdrawals/${encodeURIComponent(id)}/approve`,
       {
         method: 'PATCH',
         body: JSON.stringify({ reviewNote })
@@ -429,7 +432,7 @@ export const api = {
 
   adminRejectWithdrawal: (id: string, rejectionReason: string) =>
     request<{ success: boolean; message: string; withdrawal: WithdrawalRecord }>(
-      `/admin/withdrawals/${id}/reject`,
+      `/admin/withdrawals/${encodeURIComponent(id)}/reject`,
       {
         method: 'PATCH',
         body: JSON.stringify({ rejectionReason })
@@ -485,7 +488,7 @@ export const api = {
     }),
 
   adminUpdatePayoutOption: (id: string, updates: Partial<PayoutOption>) =>
-    request<{ success: boolean; option: PayoutOption }>(`/admin/payout-options/${id}`, {
+    request<{ success: boolean; option: PayoutOption }>(`/admin/payout-options/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(updates)
     }),

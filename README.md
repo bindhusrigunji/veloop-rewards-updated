@@ -88,11 +88,12 @@ See [`Database_design.md`](./Database_design.md) and [`Wallet_Withdrawal_Securit
    npm run test:replset
    ```
 5. Legacy Atlas Schema & Journal Migration Runbook (`/server/scripts/migrateLegacyAtlas.ts`):
+   - **Workflow:** `1. Atlas Snapshot Backup` $\rightarrow$ `2. Mentor/Stakeholder Approval` $\rightarrow$ `3. Read-Only Dry-Run` $\rightarrow$ `4. Confirmed Apply` $\rightarrow$ `5. Post-Migration Verification` (`GET /api/health`, `GET /api/admin/user-conflicts`, `KPI-30 = 100%`, `KPI-31 = 0`). See [`Database_design.md`](./Database_design.md) §2.6 for rollback limitations.
    ```bash
-   # Read-only preflight dry-run (checks duplicates, missing fields, un-journaled txs)
+   # Step 3: Read-only preflight dry-run (checks duplicates, missing fields, un-journaled txs)
    npm run migrate:atlas
 
-   # Explicit non-destructive apply (requires both --apply and --confirm-atlas-migration)
+   # Step 4: Explicit non-destructive apply (requires Atlas backup + both apply & confirm flags)
    npm run migrate:atlas -- --apply --confirm-atlas-migration
    ```
 6. Type-check & production build:
@@ -128,6 +129,9 @@ The hosted Render deployment connects to **MongoDB Atlas** with existing Atlas `
 | Deliverable | Description |
 | :--- | :--- |
 | `README.md` | Project overview, setup instructions, architecture, migration runbook, and deliverables index |
+| `FINAL_PRE_SUBMISSION_REPORT.md` | Consolidated master pre-submission report (test logs, workflow evidence, data separation & Phase-8 readiness tags) |
+| `FINAL_PENDING_TASKS_REPORT.md` | Exact remaining pending/blocked items grouped by mentor/company approvals and external integrations |
+| `MENTOR_DEMONSTRATION_CHECKLIST.md` | Live 5-minute mentor walkthrough, browser E2E checklist, and safe Atlas/Render restart-persistence steps |
 | `FINAL_PROJECT_AUDIT.md` | Comprehensive audit of features, test suites (`61 PASS`), DB/Render status, risks, KPIs & readiness |
 | `Wallet_Withdrawal_Security.md` | Security audit of wallet/journal integrity, withdrawal state transitions, and hardening controls |
 | `TEST_EVIDENCE_REPORT.md` | Genuine automated test execution evidence (`61 PASS, 0 FAIL, 1 NOT_TESTABLE`) and build/lint results |
