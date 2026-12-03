@@ -375,7 +375,7 @@ export const AdminDashboardPage: React.FC = () => {
       {/* Admin Header */}
       <div className="bg-[#172554] rounded-2xl p-6 sm:p-8 text-white shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-6 border-b border-blue-900">
         <div>
-          <div className="flex items-center gap-2 mb-2">
+          <div className="flex flex-wrap items-center gap-2 mb-2">
             <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#800020] text-amber-200 uppercase tracking-wider flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" />
               Administrative Control Console
@@ -754,8 +754,8 @@ export const AdminDashboardPage: React.FC = () => {
           {/* Rejection Modal with Automatic Refund */}
           {selectedWithdrawalForReject && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-              <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
-                <div className="bg-[#800020] p-5 text-white flex items-center justify-between">
+              <div className="w-full max-w-md max-h-[90vh] flex flex-col bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
+                <div className="bg-[#800020] p-5 text-white flex items-center justify-between flex-shrink-0">
                   <h3 className="font-bold text-base text-white">Reject Withdrawal & Refund VEs</h3>
                   <button
                     onClick={() => setSelectedWithdrawalForReject(null)}
@@ -764,7 +764,7 @@ export const AdminDashboardPage: React.FC = () => {
                     ✕
                   </button>
                 </div>
-                <form onSubmit={handleRejectWithdrawal} className="p-6 space-y-4 text-xs bg-[#FFF9F0]">
+                <form onSubmit={handleRejectWithdrawal} className="p-6 space-y-4 text-xs bg-[#FFF9F0] overflow-y-auto">
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
                     <strong className="block mb-1 font-bold">Automatic Ledger Reversal Warning:</strong>
                     Rejecting this withdrawal will immediately refund{' '}

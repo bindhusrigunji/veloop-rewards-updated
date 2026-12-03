@@ -311,7 +311,7 @@ export const ApiDocsPage: React.FC = () => {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       {/* Header */}
       <div className="bg-[#172554] rounded-2xl p-6 sm:p-8 text-white shadow-xl border-b border-blue-900">
-        <div className="flex items-center gap-2 mb-2">
+        <div className="flex flex-wrap items-center gap-2 mb-2">
           <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#800020] text-amber-200 uppercase">
             Developer Documentation
           </span>
@@ -338,8 +338,8 @@ export const ApiDocsPage: React.FC = () => {
               {group.items.map((ep, eIdx) => (
                 <div key={eIdx} className="bg-white rounded-2xl p-5 border border-slate-200 shadow-2xs space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className={`px-2.5 py-1 rounded-md text-[11px] font-black font-mono ${
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`px-2.5 py-1 rounded-md text-[11px] font-black font-mono flex-shrink-0 ${
                         ep.method === 'GET'
                           ? 'bg-blue-100 text-blue-800'
                           : ep.method === 'POST'
@@ -348,7 +348,7 @@ export const ApiDocsPage: React.FC = () => {
                       }`}>
                         {ep.method}
                       </span>
-                      <span className="font-mono text-xs font-bold text-slate-900">{ep.path}</span>
+                      <span className="font-mono text-xs font-bold text-slate-900 break-all">{ep.path}</span>
                     </div>
 
                     <div className="flex items-center gap-2">

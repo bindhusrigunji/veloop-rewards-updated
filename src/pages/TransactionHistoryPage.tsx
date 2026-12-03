@@ -67,7 +67,7 @@ export const TransactionHistoryPage: React.FC = () => {
 
       {/* Filter Controls Bar */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap sm:items-center gap-3 w-full sm:w-auto">
           {/* Currency Filter */}
           <div>
             <label className="block text-[11px] font-semibold text-slate-500 mb-1">Currency</label>
@@ -77,7 +77,7 @@ export const TransactionHistoryPage: React.FC = () => {
                 setCurrencyFilter(e.target.value);
                 setPage(1);
               }}
-              className="text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-[#800020]"
+              className="w-full sm:w-auto text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-[#800020]"
             >
               <option value="ALL">All Currencies</option>
               <option value="ves">VEs (Spendable)</option>
@@ -97,7 +97,7 @@ export const TransactionHistoryPage: React.FC = () => {
                 setTypeFilter(e.target.value);
                 setPage(1);
               }}
-              className="text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-[#800020]"
+              className="w-full sm:w-auto text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-[#800020]"
             >
               <option value="ALL">All Types</option>
               <option value="CREDIT">Credits (+)</option>
@@ -114,7 +114,7 @@ export const TransactionHistoryPage: React.FC = () => {
                 setSourceFilter(e.target.value);
                 setPage(1);
               }}
-              className="text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-[#800020]"
+              className="w-full sm:w-auto text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-[#800020]"
             >
               <option value="ALL">All Sources</option>
               <option value="BONUS">Onboarding / Bonus</option>

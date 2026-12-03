@@ -413,7 +413,7 @@ export const WalletDashboardPage: React.FC<WalletDashboardPageProps> = ({ onNavi
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">{referralData.rewardRuleNotice}</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-[#172554]">
                 {referralData.referralCode}
               </div>
@@ -443,19 +443,19 @@ export const WalletDashboardPage: React.FC<WalletDashboardPageProps> = ({ onNavi
               </div>
             </div>
 
-            <form onSubmit={handleSendInvite} className="md:col-span-2 flex gap-2">
+            <form onSubmit={handleSendInvite} className="md:col-span-2 flex flex-col sm:flex-row gap-2">
               <input
                 type="email"
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
                 placeholder="friend@example.com"
                 required
-                className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-hidden focus:ring-2 focus:ring-[#800020]"
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-hidden focus:ring-2 focus:ring-[#800020]"
               />
               <button
                 type="submit"
                 disabled={isSendingInvite}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#800020] hover:bg-[#9a0027] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#800020] hover:bg-[#9a0027] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5 text-[#F4C542]" />
                 <span>{isSendingInvite ? 'Sending...' : 'Record Invite'}</span>

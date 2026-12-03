@@ -3,9 +3,9 @@
 A full-stack MERN (MongoDB, Express.js, React 19, Node.js + TypeScript) fintech rewards wallet, double-entry ledger, sandbox payout disbursement workflow, referral attribution engine, and administrative analytics platform.
 
 > **Environment, Verification & Data Classification Notice (`SIMULATED DEMO`):**
-> - **GitHub & Live Hosted Deployment:** Source target [`https://github.com/bindhusrigunji/veloop-rewards-updated`](https://github.com/bindhusrigunji/veloop-rewards-updated) (`main`, remote HEAD `3a83926`); live Render service [`https://veloop-rewards-fpii.onrender.com/`](https://veloop-rewards-fpii.onrender.com/) verified `HTTP 200 healthy` (`2026-11-28T14:25:50Z`) with MongoDB Atlas (`connected: true`, `persistent: true`, `supportsTransactions: true`), existing Atlas demo records preserved, and the **`NODE_ENV=production` automatic demo-seeding guard** (`seedIfAllowed` / `seedInitialData`) active.
-> - **Verified Baseline & UI Status:** `61 PASS · 0 FAIL · 1 NOT_TESTABLE` (`TC-23` inside container), `0` TS errors, `0` audit CVEs. Mobile responsive navigation (`md:hidden` drawer in `Navbar.tsx`) and fluid grids are **`IMPLEMENTED BUT NEEDS MANUAL VERIFICATION`**, and live Admin UI manual walkthrough is **`WAITING FOR AUTHORIZED MENTOR ACCOUNT`**.
-> - **Simulation & Production Boundaries:** Payments execute strictly via `SandboxPaymentProvider` (`SIMULATED DEMO`, zero real money), referral VEs rules + `12` KPIs + `--apply` migration need **`NEEDS BUSINESS CONFIRMATION`**, and real payment gateways plus upstream S2S telemetry feeds (`AdRevenue`, `SessionLogs`) remain **`NOT IMPLEMENTED`**.
+> - **GitHub & Live Hosted Deployment:** Source target [`https://github.com/bindhusrigunji/veloop-rewards-updated`](https://github.com/bindhusrigunji/veloop-rewards-updated) (`main`, remote HEAD baseline `4dd533c`); live Render service [`https://veloop-rewards-fpii.onrender.com/`](https://veloop-rewards-fpii.onrender.com/) verified `HTTP 200 healthy` (`2026-12-03T10:41:38Z`) with MongoDB Atlas (`connected: true`, `persistent: true`, `supportsTransactions: true`), existing Atlas demo records preserved, and the **`NODE_ENV=production` automatic demo-seeding guard** (`seedIfAllowed` / `seedInitialData`) active.
+> - **Verified Baseline & UI Status:** `66 PASS · 0 FAIL · 1 NOT_TESTABLE` (`TC-23` inside container) across 7 automated suites (`npm run test:e2e` with `5` E2E cases), `0` TS errors, `1` transitive high `bun audit` advisory (`ws@8.22.2` under unused `@google/genai`, zero WebSocket servers in app). Mobile responsive fixes (`375px` drawer, filter grids, scrollable modals) are **`IMPLEMENTED BUT NEEDS MANUAL VERIFICATION`**, and live Admin UI manual walkthrough is **`BLOCKED_PENDING_AUTHORIZED_ADMIN`**.
+> - **Simulation & Production Boundaries:** Payments execute strictly via `SandboxPaymentProvider` (`SIMULATED DEMO`, zero real money); RazorpayX/Cashfree/PayPal adapters fail closed (`503`) without merchant secrets; S2S telemetry ingestion (`AdRevenue`, `SessionLogs`, `TaskEvents`, `FeatureEvents`) validates/deduplicates safely with `productionFeedConnected: false` and zero automatic wallet credits until `BUSINESS_RULES_PENDING_APPROVAL.md` rules are approved.
 
 ---
 
@@ -22,13 +22,14 @@ A full-stack MERN (MongoDB, Express.js, React 19, Node.js + TypeScript) fintech 
     - `ReferralService`: unique referral code generation, invite tracking, pre-validated signup attribution, strict self-referral & duplicate-attribution blocking, and zero auto-credited VEs payouts until VELOOP approves reward rules (`rewardRuleStatus: 'PENDING_BUSINESS_RULE'`).
     - `AnalyticsService`: UTC-normalized date filtering, `COMPLETED`-status gating, `ves` vs all-currency count separation, per-currency `KPI-40` approved payout totals (`INR`/`USD`/`EUR`), 28 validated schema-backed KPIs (including `KPI-18, 19, 25, 28, 30, 31, 33, 34, 45`), and conflict hygiene scanning.
   - **Middleware & Utilities (`/server/middleware`, `/src/utils/csvExport.ts`)**: JWT bearer verification (`authenticateToken`, verifying `tokenVersion` revocation and enforcing `JWT_SECRET` in `NODE_ENV=production` with ephemeral `randomBytes(32)` fallback in dev/test), RBAC (`requireAdmin` + `PATCH /api/admin/users/:id/status`), origin-checked CORS (`CORS_ORIGIN` / `APP_URL`), proxy-aware IP rate limiting (`rateLimiter` across auth, daily claim, fortune wheel, referral validation, withdrawals, and admin routes), failed-login temporary lockout (`5` attempts), password strength enforcement (`8–128` chars + mixed case + digit), HTTP security headers, strict string/object input validation blocking `$`-prefixed operators, bounded request payloads (`100kb`), and CSV spreadsheet formula-injection sanitization (`/src/utils/csvExport.ts`).
-- **Automated Testing (`/test`) — `61 PASS · 0 FAIL · 1 NOT_TESTABLE`**:
+- **Automated Testing (`/test`) — `66 PASS · 0 FAIL · 1 NOT_TESTABLE`**:
   - `npm test` (`tsx test/runTests.ts`): 23-case core suite (`22 PASS`, `TC-23` `NOT_TESTABLE` inside container)
   - `npm run test:security` (`tsx test/withdrawalSecurityTests.ts`): 7-case withdrawal concurrency & rollback suite (`7 PASS`: `WS-01`–`WS-07`)
   - `npm run test:kpi` (`tsx test/kpiAnalyticsTests.ts`): 7-case KPI accuracy & UTC boundary suite (`7 PASS`: `KPI-TEST-01`–`KPI-TEST-07`)
   - `npm run test:hardening` (`tsx test/platformHardeningTests.ts`): 9-case referral, payout sandbox, DB env precedence/health, security & `NODE_ENV=production` seeding guard suite (`9 PASS`: `PH-01`–`PH-09`)
   - `npm run test:p0` (`tsx test/p0ReliabilitySecurityTests.ts`): 12-case Phase P0 double-entry journal, signup ledger, concurrency, rollback reliability, auth revocation/lockout, CSV sanitization, admin payout/audit pagination & legacy migration suite (`12 PASS`: `P0-01`–`P0-12`)
   - `npm run test:replset` (`tsx test/replicaSetTransactionTests.ts`): 4-case isolated `MongoMemoryReplSet` `ClientSession` commit/abort suite (`4 PASS`: `RS-01`–`RS-04`)
+  - `npm run test:e2e` (`tsx test/e2eWorkflowAndIntegrationTests.ts`): 5-case full 12-step financial lifecycle, admin RBAC, fail-closed payment gateway/HMAC webhook & `VELOOP_PRODUCTION` telemetry-gate S2S ingestion suite (`5 PASS`: `E2E-01`–`E2E-05`)
 
 ### Database & Embedded Storage Behavior (MongoDB, Mongoose & `MongoMemoryServer`)
 
@@ -86,6 +87,7 @@ See [`Database_design.md`](./Database_design.md) and [`Wallet_Withdrawal_Securit
    npm run test:hardening
    npm run test:p0
    npm run test:replset
+   npm run test:e2e
    ```
 5. Legacy Atlas Schema & Journal Migration Runbook (`/server/scripts/migrateLegacyAtlas.ts`):
    - **Workflow:** `1. Atlas Snapshot Backup` $\rightarrow$ `2. Mentor/Stakeholder Approval` $\rightarrow$ `3. Read-Only Dry-Run` $\rightarrow$ `4. Confirmed Apply` $\rightarrow$ `5. Post-Migration Verification` (`GET /api/health`, `GET /api/admin/user-conflicts`, `KPI-30 = 100%`, `KPI-31 = 0`). See [`Database_design.md`](./Database_design.md) §2.6 for rollback limitations.
@@ -128,7 +130,17 @@ The hosted Render deployment connects to **MongoDB Atlas** with existing Atlas `
 
 | Deliverable | Description |
 | :--- | :--- |
-| `FINAL_INTERNSHIP_SUBMISSION_REPORT.md` | **Primary Final Internship Submission Report** (9 mentor areas, `61 PASS` tests, security, KPIs, persistence, approvals & readiness) |
+| `REVIEW_FEEDBACK_IMPLEMENTATION_REPORT.md` | **Review Feedback Implementation Report** (77% review traceability, completion & block status) |
+| `BUSINESS_RULES_PENDING_APPROVAL.md` | Open business rules awaiting company approval (FX rates, referrals, SLA, UTC/IST, 12 KPIs) |
+| `PAYMENT_GATEWAY_INTEGRATION_STATUS.md` | `SandboxPaymentProvider`, fail-closed external adapters & HMAC webhook verification status |
+| `VELOOP_ACTIVITY_DATA_INTEGRATION_STATUS.md` | S2S `AdRevenue`/`SessionLogs`/`TaskEvents`/`FeatureEvents` ingestion & feed boundary status |
+| `ADMIN_DASHBOARD_VERIFICATION_REPORT.md` | Admin RBAC, API audit, analytics/CSV safety, mobile UI fixes & `BLOCKED_PENDING_AUTHORIZED_ADMIN` |
+| `END_TO_END_TEST_EVIDENCE.md` | Real executed outputs for all 7 suites (`66 PASS / 0 FAIL / 1 NOT_TESTABLE`) & `TC-23` note |
+| `ENV_INTEGRATION_CONFIGURATION_AUDIT.md` | Audit of all 14 payment gateway/telemetry env vars & `VELOOP_PRODUCTION` gate (`E2E-05`) |
+| `SECURITY_VERIFICATION_REPORT.md` | Security controls, `500` error masking, `dist/` bundle scan & `bun audit` findings |
+| `DATABASE_PERSISTENCE_VERIFICATION.md` | Live Atlas health check (`2026-12-03`), replica-set tx proof & safe restart verification |
+| `FINAL_MENTOR_DEMONSTRATION_CHECKLIST.md` | Live demo checklist, mobile UI checks & mentor sign-off boundary guide |
+| `FINAL_INTERNSHIP_SUBMISSION_REPORT.md` | Prior consolidated internship submission report |
 | `FINAL_PROJECT_AUDIT.md` | Complete technical, security, KPI (`46`), and mentor-classification audit report |
 | `FINAL_TEST_AND_SECURITY_EVIDENCE.md` | Final consolidated test suite (`61 PASS / 0 FAIL / 1 NOT_TESTABLE`), security & logout/re-login persistence summary |
 | `FINAL_KPI_VALIDATION_REPORT.md` | Final summary of all 46 KPIs (`28 Validated / 12 Needs Business Confirmation / 6 Not Testable`) |

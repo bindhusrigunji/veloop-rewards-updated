@@ -733,4 +733,14 @@ router.post('/db-reconnect', async (_req: AuthRequest, res: Response): Promise<v
   }
 });
 
+router.get('/integration-readiness', async (_req: AuthRequest, res: Response): Promise<void> => {
+  const { getPaymentGatewayReadinessSnapshot } = await import('../services/paymentProvider.js');
+  const { getActivityIngestionReadinessSnapshot } = await import('../services/activityIngestionService.js');
+  res.json({
+    success: true,
+    paymentGateways: getPaymentGatewayReadinessSnapshot(),
+    activityIngestion: getActivityIngestionReadinessSnapshot()
+  });
+});
+
 export default router;

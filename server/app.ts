@@ -6,6 +6,7 @@ import payoutRoutes from './routes/payoutRoutes.js';
 import withdrawalRoutes from './routes/withdrawalRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import referralRoutes from './routes/referralRoutes.js';
+import integrationRoutes from './routes/integrationRoutes.js';
 import { getDBStatus, pingDB } from './db.js';
 
 export function createApp() {
@@ -59,7 +60,14 @@ export function createApp() {
       allowedHeaders: ['Content-Type', 'Authorization']
     })
   );
-  app.use(express.json({ limit: '100kb' }));
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: (req, _res, buf) => {
+        (req as any).rawBody = buf;
+      }
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 
   app.get('/api/health', async (_req, res) => {
@@ -109,12 +117,14 @@ export function createApp() {
   app.use('/api/withdrawals', withdrawalRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/referrals', referralRoutes);
+  app.use('/api/integrations', integrationRoutes);
 
   app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.log('Handled server error:', err.message);
-    res.status(err.status || 500).json({
+    console.log('Handled server error:', err?.message || 'Unknown error');
+    const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+    res.status(status).json({
       success: false,
-      message: err.message || 'Internal Server Error'
+      message: status >= 500 ? 'Internal Server Error' : err?.message || 'Bad Request'
     });
   });
 

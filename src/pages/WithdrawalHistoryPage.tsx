@@ -85,7 +85,7 @@ export const WithdrawalHistoryPage: React.FC<WithdrawalHistoryPageProps> = ({ on
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={() => onNavigate('payout')}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#800020] hover:bg-[#9a0027] text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
@@ -104,7 +104,7 @@ export const WithdrawalHistoryPage: React.FC<WithdrawalHistoryPageProps> = ({ on
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
         {['ALL', 'PENDING', 'APPROVED', 'REJECTED'].map((st) => (
           <button
             key={st}
@@ -188,7 +188,7 @@ export const WithdrawalHistoryPage: React.FC<WithdrawalHistoryPageProps> = ({ on
                     <div className="text-slate-500">
                       Reserved: <strong className="text-slate-900">{(w.currencyAmount ?? 0).toLocaleString()} VEs</strong>
                     </div>
-                    <div className="text-slate-500 truncate max-w-xs">
+                    <div className="text-slate-500 truncate max-w-full sm:max-w-xs">
                       Recipient: <span className="font-mono text-slate-700">{recipientLabel}</span>
                     </div>
                   </div>
@@ -243,8 +243,8 @@ export const WithdrawalHistoryPage: React.FC<WithdrawalHistoryPageProps> = ({ on
       {/* Detail Modal */}
       {selectedWithdrawal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
-            <div className="bg-[#172554] p-5 text-white flex items-center justify-between border-b border-blue-900">
+          <div className="w-full max-w-md max-h-[90vh] flex flex-col bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
+            <div className="bg-[#172554] p-5 text-white flex items-center justify-between border-b border-blue-900 flex-shrink-0">
               <h3 className="font-bold text-base text-white">Withdrawal Audit Record</h3>
               <button
                 onClick={() => setSelectedWithdrawal(null)}
@@ -253,7 +253,7 @@ export const WithdrawalHistoryPage: React.FC<WithdrawalHistoryPageProps> = ({ on
                 ✕
               </button>
             </div>
-            <div className="p-6 space-y-4 text-xs bg-[#FFF9F0]">
+            <div className="p-6 space-y-4 text-xs bg-[#FFF9F0] overflow-y-auto">
               <div className="flex justify-between items-center pb-2 border-b border-amber-200/50">
                 <span className="text-slate-500">Status:</span>
                 {getStatusBadge(selectedWithdrawal.status)}

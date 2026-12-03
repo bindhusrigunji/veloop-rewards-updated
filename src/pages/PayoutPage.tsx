@@ -299,9 +299,9 @@ export const PayoutPage: React.FC<PayoutPageProps> = ({ onNavigate }) => {
       {/* Redemption / Withdrawal Modal Form */}
       {selectedOption && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
+          <div className="relative w-full max-w-lg max-h-[90vh] flex flex-col bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
             {/* Modal Header */}
-            <div className="bg-[#172554] p-5 text-white flex items-center justify-between border-b border-blue-900">
+            <div className="bg-[#172554] p-5 text-white flex items-center justify-between border-b border-blue-900 flex-shrink-0">
               <div>
                 <h3 className="font-bold text-base text-white">Confirm Payout Request</h3>
                 <p className="text-xs text-blue-200">Atomic balance reservation via VELoop Ledger</p>
@@ -315,7 +315,7 @@ export const PayoutPage: React.FC<PayoutPageProps> = ({ onNavigate }) => {
             </div>
 
             {/* Modal Content */}
-            <div className="p-6 space-y-5 bg-[#FFF9F0]">
+            <div className="p-6 space-y-5 bg-[#FFF9F0] overflow-y-auto">
               {successWithdrawal ? (
                 <div className="space-y-4">
                   <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 text-center">
@@ -355,7 +355,7 @@ export const PayoutPage: React.FC<PayoutPageProps> = ({ onNavigate }) => {
                     </div>
                   </div>
 
-                  <div className="flex gap-3">
+                  <div className="flex flex-col sm:flex-row gap-3">
                     <button
                       onClick={() => {
                         setSelectedOption(null);
